@@ -16,6 +16,7 @@ import {
   getPathCells,
 } from "../game/constants";
 import { SFX, Music } from "../game/audio";
+import { ACHIEVEMENTS, getUnlockedAchievements } from "../game/achievements";
 
 // ── Types ──────────────────────────────────────────────────
 
@@ -1305,7 +1306,111 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
           </>
         )}
       </div>
+
+      {/* Achievements gallery */}
+      <div
+        style={{
+          background: "rgba(10,26,26,0.85)",
+          border: "1px solid rgba(42,106,106,0.5)",
+          borderRadius: "14px",
+          padding: "24px",
+          backdropFilter: "blur(8px)",
+          marginTop: "16px",
+        }}
+      >
+        <div
+          style={{
+            fontFamily: "'Uncial Antiqua', serif",
+            color: "#fbbf24",
+            fontSize: "18px",
+            textAlign: "center",
+            marginBottom: "16px",
+            textShadow: "0 0 15px rgba(251,191,36,0.3)",
+          }}
+        >
+          Achievements
+        </div>
+        <AchievementsGrid />
+      </div>
     </motion.div>
+  );
+}
+
+function AchievementsGrid() {
+  const unlocked = getUnlockedAchievements();
+  const unlockedCount = ACHIEVEMENTS.filter(a => unlocked[a.id]).length;
+  return (
+    <>
+      <div
+        style={{
+          color: "#4a8a8a",
+          fontSize: "11px",
+          textAlign: "center",
+          marginBottom: "12px",
+          fontFamily: "'Philosopher', serif",
+        }}
+      >
+        {unlockedCount} / {ACHIEVEMENTS.length} unlocked
+      </div>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
+          gap: "8px",
+        }}
+      >
+        {ACHIEVEMENTS.map(def => {
+          const isUnlocked = Boolean(unlocked[def.id]);
+          return (
+            <div
+              key={def.id}
+              title={def.description}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "8px 10px",
+                borderRadius: "8px",
+                background: isUnlocked
+                  ? "linear-gradient(135deg, rgba(251,191,36,0.12), rgba(42,106,106,0.08))"
+                  : "rgba(42,106,106,0.08)",
+                border: isUnlocked
+                  ? "1px solid rgba(251,191,36,0.35)"
+                  : "1px solid rgba(42,106,106,0.25)",
+                opacity: isUnlocked ? 1 : 0.45,
+                filter: isUnlocked ? "none" : "grayscale(0.8)",
+              }}
+            >
+              <span style={{ fontSize: "18px" }}>{def.icon}</span>
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    color: isUnlocked ? "#fbbf24" : "#4a8a8a",
+                    fontSize: "11px",
+                    fontWeight: "bold",
+                    fontFamily: "'Philosopher', serif",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  {def.name}
+                </div>
+                <div
+                  style={{
+                    color: "#4a8a8a",
+                    fontSize: "9px",
+                    lineHeight: 1.3,
+                  }}
+                >
+                  {def.description}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 

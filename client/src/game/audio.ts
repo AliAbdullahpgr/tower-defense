@@ -211,8 +211,31 @@ export const SFX = {
   muted: false,
   toggle() {
     this.muted = !this.muted;
+    saveAudioSettings();
   },
 };
+
+// ── Settings persistence ──
+const AUDIO_SETTINGS_KEY = 'ftd_audio_settings';
+
+function saveAudioSettings() {
+  try {
+    localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify({
+      muted: SFX.muted,
+      musicVolume: Music.volume,
+    }));
+  } catch { /* ignore */ }
+}
+
+function loadAudioSettings() {
+  try {
+    const raw = localStorage.getItem(AUDIO_SETTINGS_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (typeof saved.muted === 'boolean') SFX.muted = saved.muted;
+    if (typeof saved.musicVolume === 'number') Music.volume = saved.musicVolume;
+  } catch { /* ignore */ }
+}
 
 // Wrap all SFX to respect mute
 const originalSFX = { ...SFX };
@@ -245,6 +268,7 @@ class AmbientMusic {
     if (this.masterGain) {
       this.masterGain.gain.setTargetAtTime(this._volume * 0.15, this.ctx!.currentTime, 0.1);
     }
+    saveAudioSettings();
   }
 
   start() {
@@ -426,3 +450,7 @@ class AmbientMusic {
 }
 
 export const Music = new AmbientMusic();
+
+// Restore saved audio preferences (browser only — this module is also
+// imported during SSR/prerender where localStorage doesn't exist)
+if (typeof window !== 'undefined') loadAudioSettings();

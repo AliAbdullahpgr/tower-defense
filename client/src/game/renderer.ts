@@ -199,6 +199,17 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameEngineState
   drawWaveAnnouncement(ctx, state);
 
   ctx.restore();
+
+  // Danger vignette — pulsing red edges when the keep is nearly lost
+  if (state.gameState === 'playing' && state.stats.lives <= 5 && state.stats.lives > 0) {
+    const pulse = 0.18 + Math.sin(Date.now() / 280) * 0.08;
+    const w = ctx.canvas.width, h = ctx.canvas.height;
+    const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.72);
+    vg.addColorStop(0, 'rgba(180, 30, 30, 0)');
+    vg.addColorStop(1, `rgba(180, 30, 30, ${pulse})`);
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, w, h);
+  }
 }
 
 // ============================================================
@@ -798,6 +809,19 @@ function drawTower(ctx: CanvasRenderingContext2D, tower: Tower, selected: boolea
     ctx.font = 'bold 9px serif';
     ctx.textAlign = 'center';
     ctx.fillText(`Lv${tower.level}`, x, y + 30);
+  }
+
+  // Specialized tower — glowing star crest
+  if (tower.specialization) {
+    ctx.save();
+    const bob = Math.sin(Date.now() / 350) * 1.5;
+    ctx.shadowColor = '#FFD700';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = '#FFD700';
+    ctx.font = '12px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('★', x, y - 34 + bob);
+    ctx.restore();
   }
 
   ctx.restore();
@@ -1612,6 +1636,16 @@ function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy) {
 
   ctx.restore();
 
+  // Hit flash — brief white pulse when damaged
+  if (!dying && enemy.hitFlash && enemy.hitFlash > 0) {
+    ctx.save();
+    ctx.globalAlpha = (enemy.hitFlash / 120) * 0.45;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath(); ctx.arc(x, y, size + 2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
   if (!dying && enemy.hp < enemy.maxHp) {
     const barW = size * 2.2;
     const barH = 5;
@@ -1636,6 +1670,12 @@ function drawEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy) {
     ctx.font = '10px serif';
     ctx.textAlign = 'center';
     ctx.fillText('☠', x + size, y - size);
+  }
+
+  if (enemy.burnTimer && enemy.burnTimer > 0) {
+    ctx.font = '10px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🔥', x - size, y - size);
   }
 
   if (enemy.isHealer) {
@@ -2440,12 +2480,43 @@ function drawPaladinUnit(ctx: CanvasRenderingContext2D, x: number, y: number, wc
 // PROJECTILE DRAWING
 // ============================================================
 
+const TRAIL_COLORS: Record<string, string> = {
+  arrow: 'rgba(200, 169, 110, 0.5)',
+  fireball: 'rgba(255, 87, 34, 0.55)',
+  cannonball: 'rgba(96, 125, 139, 0.4)',
+  frost: 'rgba(179, 229, 252, 0.55)',
+  lightning: 'rgba(255, 215, 0, 0.5)',
+  poison: 'rgba(118, 255, 3, 0.45)',
+  bolt: 'rgba(141, 110, 99, 0.5)',
+  boulder: 'rgba(144, 164, 174, 0.4)',
+  tesla: 'rgba(0, 229, 255, 0.5)',
+};
+
 function drawProjectiles(ctx: CanvasRenderingContext2D, projectiles: Projectile[]) {
   for (const proj of projectiles) {
     if (!proj.alive) continue;
     const dx = proj.targetX - proj.x;
     const dy = proj.targetY - proj.y;
     const angle = Math.atan2(dy, dx);
+
+    // Motion trail — a fading streak behind the projectile
+    const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    const trailLen = Math.min(26, dist);
+    const tx = proj.x - (dx / dist) * trailLen;
+    const ty = proj.y - (dy / dist) * trailLen;
+    const trailColor = TRAIL_COLORS[proj.type] || 'rgba(255,255,255,0.35)';
+    ctx.save();
+    const grad = ctx.createLinearGradient(tx, ty, proj.x, proj.y);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, trailColor);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = Math.max(2, (proj.size || 6) * 0.6);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(proj.x, proj.y);
+    ctx.stroke();
+    ctx.restore();
 
     ctx.save();
     ctx.translate(proj.x, proj.y);

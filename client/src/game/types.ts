@@ -54,6 +54,9 @@ export interface Enemy {
   slowTimer: number;
   poisonTimer: number;
   poisonDamage: number;
+  burnTimer: number;
+  burnDamage: number;
+  hitFlash: number; // ms of white flash after taking damage
   alive: boolean;
   reached: boolean;
   size: number;
@@ -138,6 +141,34 @@ export interface Tower {
   powerBonus: number;
   // Visual structure variant (for archer tower: 1-7)
   spriteVariant?: number;
+  // Specialization (chosen at max level — unlocks level 4)
+  specialization?: string;
+  specEffects?: SpecEffects;
+}
+
+export interface SpecEffects {
+  critChance?: number;      // 0-1 chance per hit
+  critMult?: number;        // damage multiplier on crit
+  burnDps?: number;         // burn damage per second applied on hit
+  burnDuration?: number;    // ms
+  freezeChance?: number;    // 0-1 chance to freeze on hit
+  freezeDuration?: number;  // ms
+  chainBonus?: number;      // extra chain jumps
+  chainFullDamage?: boolean; // chains deal full damage instead of 70%
+  slowFactor?: number;      // override slow strength
+  slowDuration?: number;    // override slow duration ms
+  poisonMult?: number;      // poison DoT multiplier
+  poisonDuration?: number;  // ms
+}
+
+export interface TowerSpecialization {
+  id: string;
+  name: string;
+  icon: string;
+  description: string;
+  cost: number;
+  statMods: { damage?: number; range?: number; fireRate?: number; splashRadius?: number };
+  effects?: SpecEffects;
 }
 
 export interface Projectile {
@@ -224,6 +255,7 @@ export interface GameStats {
   damageDealt: number;
   goldEarned: number;
   wavesSurvived: number;
+  bossesKilled: number;
   towerKills: Record<string, number>;
 }
 

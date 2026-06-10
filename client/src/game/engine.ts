@@ -11,8 +11,13 @@ import type {
 import {
   CELL_SIZE, ENEMY_DEFINITIONS, TOWER_DEFINITIONS,
   WAVE_CONFIGS, STARTING_GOLD, STARTING_LIVES,
-  getPathCells, MAP_CONFIGS, ABILITY_DEFINITIONS, DIFFICULTY_MULTIPLIERS
+  getPathCells, MAP_CONFIGS, ABILITY_DEFINITIONS, DIFFICULTY_MULTIPLIERS,
+  TOWER_SPECIALIZATIONS
 } from './constants';
+import { SFX } from './audio';
+
+const PHYSICAL_PROJECTILES = ['arrow', 'cannonball', 'bolt', 'boulder'];
+const ARMOR_PHYSICAL_RESIST = 0.7; // armored enemies take 30% physical damage
 
 export interface GameEngineState {
   enemies: Enemy[];
@@ -82,6 +87,7 @@ function createInitialState(mapId: MapId = 'serpentine', difficulty: Difficulty 
       damageDealt: 0,
       goldEarned: Math.round(STARTING_GOLD * diffMult.gold),
       wavesSurvived: 0,
+      bossesKilled: 0,
       towerKills: {},
     },
     gameState: 'menu',
@@ -141,6 +147,9 @@ export class GameEngine {
   private animFrameId: number = 0;
   private onStateChange: (state: GameEngineState) => void;
   private renderCallback: ((state: GameEngineState, dt: number) => void) | null = null;
+  private uiNotifyTimer: number = 0;
+  private lastShotSfxAt: number = 0;
+  private lastDeathSfxAt: number = 0;
 
   constructor(onStateChange: (state: GameEngineState) => void) {
     this.state = createInitialState();
@@ -194,7 +203,13 @@ export class GameEngine {
     if (this.state.gameState === 'playing') {
       this.update(dt);
       if (this.renderCallback) this.renderCallback(this.state, rawDt);
-      this.notify();
+      // The canvas redraws every frame via renderCallback; React UI (HUD/shop)
+      // only needs periodic updates — notifying at 60fps re-renders the whole tree.
+      this.uiNotifyTimer -= rawDt;
+      if (this.uiNotifyTimer <= 0 || this.state.gameState !== 'playing') {
+        this.uiNotifyTimer = 120;
+        this.notify();
+      }
     }
     if (this.state.gameState === 'playing') {
       this.animFrameId = requestAnimationFrame((t) => this.loop(t));
@@ -294,21 +309,24 @@ export class GameEngine {
       s.bossActive = false;
       s.stats.wavesSurvived = s.stats.wave;
 
-      const waveConfig = WAVE_CONFIGS[s.stats.wave - 1];
+      // Works for both scripted and endless waves
+      const waveConfig = this.getWaveConfigFor(s.stats.wave);
       if (waveConfig) {
-        // Interest system: +1% of current gold per wave
-        const interest = Math.floor(s.stats.gold * 0.01);
+        // Interest system: +2% of current gold per wave (capped)
+        const interest = Math.min(Math.floor(s.stats.gold * 0.02), 75);
         const totalReward = waveConfig.reward + interest;
         const goldGain = s.goldRushActive ? totalReward * 2 : totalReward;
         s.stats.gold += goldGain;
         s.stats.goldEarned += goldGain;
         if (interest > 0) this.addFloatingText(540, 80, `+${interest}g interest`, '#F4C842');
         this.addFloatingText(540, 50, `+${waveConfig.reward}g Wave Bonus`, '#FFD700', 1.4);
+        SFX.waveComplete();
       }
 
       // Check victory
       if (s.stats.wave >= WAVE_CONFIGS.length && !s.endlessMode) {
         s.gameState = 'victory';
+        SFX.victory();
         return;
       }
 
@@ -343,6 +361,7 @@ export class GameEngine {
       ? `BOSS WAVE ${s.stats.wave}!`
       : `Wave ${s.stats.wave} Incoming!`;
     this.showAnnouncement(announcementText, isBossWave ? 3000 : 2200);
+    SFX.waveStart();
 
     const config = this.getWaveConfigFor(s.stats.wave);
     s.spawnQueue = this.createWaveSpawnQueue(config, Boolean(config.isBoss && config.bossType));
@@ -516,6 +535,9 @@ export class GameEngine {
       slowTimer: 0,
       poisonTimer: 0,
       poisonDamage: 0,
+      burnTimer: 0,
+      burnDamage: 0,
+      hitFlash: 0,
       alive: true,
       reached: false,
       size: bossStats ? bossStats.size : def.size,
@@ -529,7 +551,7 @@ export class GameEngine {
       isFlying: def.isFlying || false,
       isArmored: def.isArmored || false,
       isTunneling: false,
-      tunnelTimer: 0,
+      tunnelTimer: type === 'tunneler' ? 3500 : 0, // walk a while before first burrow
       isHealer: def.isHealer || false,
       isBoss: def.isBoss || false,
       dying: false,
@@ -548,10 +570,17 @@ export class GameEngine {
       if (enemy.dying) {
         enemy.dyingTimer -= dt;
         if (enemy.dyingTimer <= 0) {
+          // Clear both flags so cleanupDead() actually removes the corpse —
+          // leaving dying=true kept dead enemies in the array forever, which
+          // blocked wave completion after the first kill.
           enemy.alive = false;
+          enemy.dying = false;
         }
         continue;
       }
+
+      // Hit flash decay
+      if (enemy.hitFlash > 0) enemy.hitFlash -= dt;
 
       // Poison tick
       if (enemy.poisonTimer > 0) {
@@ -560,6 +589,29 @@ export class GameEngine {
         enemy.hp -= poisonTick;
         if (enemy.hp <= 0) {
           this.killEnemy(enemy, 'poison');
+          continue;
+        }
+      }
+
+      // Burn tick
+      if (enemy.burnTimer > 0) {
+        enemy.burnTimer -= dt;
+        enemy.hp -= (enemy.burnDamage * dt) / 1000;
+        // occasional ember particles so burning is visible
+        if (Math.random() < dt / 220) {
+          this.state.particles.push({
+            id: nanoid(),
+            x: enemy.x + (Math.random() - 0.5) * enemy.size,
+            y: enemy.y - enemy.size * 0.4,
+            vx: (Math.random() - 0.5) * 30,
+            vy: -50 - Math.random() * 40,
+            color: Math.random() < 0.5 ? '#FF7043' : '#FFB300',
+            size: 2 + Math.random() * 3,
+            life: 450, maxLife: 450, opacity: 1,
+          });
+        }
+        if (enemy.hp <= 0) {
+          this.killEnemy(enemy, 'burn');
           continue;
         }
       }
@@ -619,10 +671,12 @@ export class GameEngine {
         enemy.alive = false;
         s.stats.lives -= enemy.damage;
         this.triggerScreenShake(8, 400);
+        SFX.enemyReachEnd();
         this.addFloatingText(currentWP[0] * CELL_SIZE, currentWP[1] * CELL_SIZE, `-${enemy.damage}❤️`, '#FF4444', 1.3);
         if (s.stats.lives <= 0) {
           s.stats.lives = 0;
           s.gameState = 'defeat';
+          SFX.defeat();
         }
         continue;
       }
@@ -643,9 +697,11 @@ export class GameEngine {
           enemy.alive = false;
           s.stats.lives -= enemy.damage;
           this.triggerScreenShake(8, 400);
+          SFX.enemyReachEnd();
           if (s.stats.lives <= 0) {
             s.stats.lives = 0;
             s.gameState = 'defeat';
+            SFX.defeat();
           }
         }
       } else {
@@ -654,6 +710,8 @@ export class GameEngine {
         enemy.walkCycle = (enemy.walkCycle + (dt / 1000) * enemy.speed * 3) % 1;
         enemy.facingLeft = dx < 0;
         enemy.moveAngle = Math.atan2(dy, dx); // Store movement direction
+        // Track progress within segment so first/last targeting breaks ties correctly
+        enemy.progress = 1 - dist / (CELL_SIZE * 20);
       }
     }
   }
@@ -674,53 +732,68 @@ export class GameEngine {
       this.state.stats.towerKills[source]++;
     }
 
-    this.addFloatingText(enemy.x, enemy.y - 20, `+${goldGain}g`, '#F4C842');
-    this.spawnDeathParticles(enemy.x, enemy.y, enemy.color);
-
-    // Splitter boss: spawn two smaller enemies
-    if (enemy.type === 'splitterBoss' && (enemy.splitCount || 0) > 0) {
-      for (let i = 0; i < 2; i++) {
-        setTimeout(() => {
-          const mini: Enemy = {
-            id: nanoid(),
-            type: 'darkKnight',
-            x: enemy.x + (i === 0 ? -20 : 20),
-            y: enemy.y,
-            hp: Math.round(enemy.maxHp * 0.35),
-            maxHp: Math.round(enemy.maxHp * 0.35),
-            speed: enemy.baseSpeed * 1.3,
-            baseSpeed: enemy.baseSpeed * 1.3,
-            reward: Math.round(enemy.reward * 0.3),
-            damage: Math.round(enemy.damage * 0.5),
-            pathIndex: enemy.pathIndex,
-            progress: 0,
-            frozen: false, frozenTimer: 0,
-            slowFactor: 1, slowTimer: 0,
-            poisonTimer: 0, poisonDamage: 0,
-            alive: true, reached: false,
-            size: Math.round(enemy.size * 0.65),
-            color: '#FF7043',
-            emoji: '🐲',
-            animFrame: 0, animTimer: 0,
-            facingLeft: enemy.facingLeft,
-            walkCycle: Math.random(),
-            moveAngle: enemy.moveAngle,
-            isFlying: false, isArmored: false,
-            isTunneling: false, tunnelTimer: 0,
-            isHealer: false, isBoss: false,
-            dying: false, dyingTimer: 0,
-          };
-          this.state.enemies.push(mini);
-        }, i * 200);
+    if (enemy.isBoss) {
+      this.state.stats.bossesKilled++;
+      this.triggerScreenShake(10, 500);
+      SFX.bossDie();
+    } else {
+      const now = performance.now();
+      if (now - this.lastDeathSfxAt > 90) {
+        this.lastDeathSfxAt = now;
+        SFX.enemyDie();
       }
     }
 
-    // Necromancer: raise skeleton ally
-    const necroTower = this.state.towers.find(t => t.type === 'necromancer');
-    if (necroTower && Math.random() < 0.3) {
-      const existingSkeletons = this.state.alliedUnits.filter(u => u.towerId === necroTower.id && u.alive);
-      if (existingSkeletons.length < (necroTower.maxUnits || 4)) {
-        this.spawnAlliedUnit(necroTower, 'skeleton', enemy.x, enemy.y);
+    this.addFloatingText(enemy.x, enemy.y - 20, `+${goldGain}g`, '#F4C842');
+    this.spawnDeathParticles(enemy.x, enemy.y, enemy.color);
+
+    // Splitter boss: spawn two smaller enemies (immediate — pause/speed safe)
+    if (enemy.type === 'splitterBoss' && (enemy.splitCount || 0) > 0) {
+      for (let i = 0; i < 2; i++) {
+        const mini: Enemy = {
+          id: nanoid(),
+          type: 'darkKnight',
+          x: enemy.x + (i === 0 ? -20 : 20),
+          y: enemy.y + (i === 0 ? -8 : 8),
+          hp: Math.round(enemy.maxHp * 0.35),
+          maxHp: Math.round(enemy.maxHp * 0.35),
+          speed: enemy.baseSpeed * 1.3,
+          baseSpeed: enemy.baseSpeed * 1.3,
+          reward: Math.round(enemy.reward * 0.3),
+          damage: Math.round(enemy.damage * 0.5),
+          pathIndex: enemy.pathIndex,
+          progress: 0,
+          frozen: false, frozenTimer: 0,
+          slowFactor: 1, slowTimer: 0,
+          poisonTimer: 0, poisonDamage: 0,
+          burnTimer: 0, burnDamage: 0, hitFlash: 0,
+          alive: true, reached: false,
+          size: Math.round(enemy.size * 0.65),
+          color: '#FF7043',
+          emoji: '🐲',
+          animFrame: 0, animTimer: 0,
+          facingLeft: enemy.facingLeft,
+          walkCycle: Math.random(),
+          moveAngle: enemy.moveAngle,
+          isFlying: false, isArmored: false,
+          isTunneling: false, tunnelTimer: 0,
+          isHealer: false, isBoss: false,
+          dying: false, dyingTimer: 0,
+        };
+        this.state.enemies.push(mini);
+      }
+    }
+
+    // Necromancer: raise skeleton ally (any crypt with spare capacity)
+    if (Math.random() < 0.3) {
+      for (const necroTower of this.state.towers) {
+        if (necroTower.type !== 'necromancer') continue;
+        const maxSkeletons = (necroTower.maxUnits || 4) + (necroTower.specialization === 'soulharvest' ? 3 : 0);
+        const existingSkeletons = this.state.alliedUnits.filter(u => u.towerId === necroTower.id && u.alive);
+        if (existingSkeletons.length < maxSkeletons) {
+          this.spawnAlliedUnit(necroTower, 'skeleton', enemy.x, enemy.y);
+          break;
+        }
       }
     }
   }
@@ -772,8 +845,6 @@ export class GameEngine {
       if (!enemy.alive || enemy.reached || enemy.dying) continue;
       if (enemy.isTunneling) continue;
       if (enemy.isFlying && !isAirCapable) continue;
-      // Armored enemies immune to physical towers
-      if (enemy.isArmored && ['archer', 'cannon', 'ballista', 'catapult'].includes(tower.type)) continue;
 
       const dx = enemy.x - tower.x;
       const dy = enemy.y - tower.y;
@@ -801,7 +872,9 @@ export class GameEngine {
 
   private fireProjectile(tower: Tower, target: Enemy) {
     const def = TOWER_DEFINITIONS[tower.type];
+    const spec = tower.specEffects;
     const dmgBonus = 1 + tower.powerBonus * 0.25;
+    const baseChains = def.specialEffect === 'chain' ? (tower.type === 'tesla' ? 5 : 3) : 0;
     const proj: Projectile = {
       id: nanoid(),
       type: tower.projectileType,
@@ -815,14 +888,33 @@ export class GameEngine {
       color: tower.color,
       size: tower.type === 'catapult' ? 18 : tower.type === 'cannon' ? 12 : tower.type === 'ballista' ? 10 : 8,
       towerId: tower.id,
-      splashRadius: def.splashRadius ? def.splashRadius * CELL_SIZE : undefined,
-      chainCount: def.specialEffect === 'chain' ? (tower.type === 'tesla' ? 5 : 3) : undefined,
-      slowFactor: def.specialEffect === 'slow' ? 0.4 : undefined,
-      slowDuration: def.specialEffect === 'slow' ? 2500 : undefined,
+      splashRadius: tower.splashRadius ? tower.splashRadius * CELL_SIZE : undefined,
+      chainCount: baseChains > 0 ? baseChains + (spec?.chainBonus || 0) : undefined,
+      slowFactor: def.specialEffect === 'slow' ? (spec?.slowFactor ?? 0.4) : undefined,
+      slowDuration: def.specialEffect === 'slow' ? (spec?.slowDuration ?? 2500) : undefined,
       piercing: def.specialEffect === 'pierce',
       alive: true,
     };
     this.state.projectiles.push(proj);
+    this.playShotSound(tower.type);
+  }
+
+  private playShotSound(type: TowerType) {
+    const now = performance.now();
+    if (now - this.lastShotSfxAt < 70) return; // avoid SFX pileup with many towers
+    this.lastShotSfxAt = now;
+    switch (type) {
+      case 'archer': SFX.arrowShoot(); break;
+      case 'mage': SFX.magicBlast(); break;
+      case 'cannon': SFX.cannonFire(); break;
+      case 'frost': SFX.frostShot(); break;
+      case 'lightning': SFX.lightningStrike(); break;
+      case 'poison': case 'necromancer': SFX.poisonSpit(); break;
+      case 'ballista': SFX.ballistaFire(); break;
+      case 'catapult': SFX.catapultFire(); break;
+      case 'tesla': SFX.teslaZap(); break;
+      default: SFX.arrowShoot();
+    }
   }
 
   // ============================================================
@@ -857,9 +949,29 @@ export class GameEngine {
   private onProjectileHit(proj: Projectile) {
     const tower = this.state.towers.find(t => t.id === proj.towerId);
     const towerType = tower?.type || 'archer';
+    const spec = tower?.specEffects;
 
     // Impact VFX at hit location
     this.spawnImpactParticles(proj.targetX, proj.targetY, proj.type, proj.color);
+
+    // Spec on-hit effects shared by every hit shape
+    const applyOnHitEffects = (enemy: Enemy) => {
+      if (!enemy.alive || enemy.dying) return;
+      if (spec?.burnDps) {
+        enemy.burnTimer = Math.max(enemy.burnTimer, spec.burnDuration ?? 3000);
+        enemy.burnDamage = spec.burnDps;
+      }
+      if (spec?.freezeChance && !enemy.isBoss && Math.random() < spec.freezeChance) {
+        enemy.frozen = true;
+        enemy.frozenTimer = Math.max(enemy.frozenTimer, spec.freezeDuration ?? 1500);
+        enemy.speed = 0;
+        this.addFloatingText(enemy.x, enemy.y - 25, 'Frozen!', '#B3E5FC');
+      }
+      if (proj.type === 'poison') {
+        enemy.poisonTimer = spec?.poisonDuration ?? 4000;
+        enemy.poisonDamage = proj.damage * 0.5 * (spec?.poisonMult ?? 1);
+      }
+    };
 
     if (proj.splashRadius && proj.splashRadius > 0) {
       // Splash damage
@@ -868,12 +980,8 @@ export class GameEngine {
         const dx = enemy.x - proj.targetX;
         const dy = enemy.y - proj.targetY;
         if (Math.sqrt(dx * dx + dy * dy) <= proj.splashRadius) {
-          if (enemy.isArmored && ['cannon', 'ballista', 'catapult'].includes(towerType)) continue;
-          this.dealDamage(enemy, proj.damage, proj.type, towerType);
-          if (proj.type === 'poison') {
-            enemy.poisonTimer = 4000;
-            enemy.poisonDamage = proj.damage * 0.5;
-          }
+          this.dealDamage(enemy, proj.damage, proj.type, tower, towerType);
+          applyOnHitEffects(enemy);
         }
       }
       this.spawnExplosionParticles(proj.targetX, proj.targetY, proj.color);
@@ -881,11 +989,13 @@ export class GameEngine {
       // Chain lightning
       const hitIds = new Set<string>([proj.targetId]);
       let lastX = proj.targetX, lastY = proj.targetY;
-      let chainRange = 150;
+      const chainRange = 150;
+      const chainFalloff = spec?.chainFullDamage ? 1 : 0.7;
 
       const primaryTarget = this.state.enemies.find(e => e.id === proj.targetId);
       if (primaryTarget && primaryTarget.alive && !primaryTarget.dying) {
-        this.dealDamage(primaryTarget, proj.damage, proj.type, towerType);
+        this.dealDamage(primaryTarget, proj.damage, proj.type, tower, towerType);
+        applyOnHitEffects(primaryTarget);
       }
 
       for (let c = 0; c < proj.chainCount; c++) {
@@ -900,7 +1010,7 @@ export class GameEngine {
         }
         if (!closest) break;
         hitIds.add(closest.id);
-        this.dealDamage(closest, Math.round(proj.damage * 0.7), proj.type, towerType);
+        this.dealDamage(closest, Math.round(proj.damage * chainFalloff), proj.type, tower, towerType);
         this.spawnLightningParticles(lastX, lastY, closest.x, closest.y);
         lastX = closest.x; lastY = closest.y;
       }
@@ -918,23 +1028,21 @@ export class GameEngine {
         const perpX = ex - dot * nx, perpY = ey - dot * ny;
         const perpDist = Math.sqrt(perpX * perpX + perpY * perpY);
         if (perpDist < enemy.size + 8 && dot > 0) {
-          this.dealDamage(enemy, proj.damage, proj.type, towerType);
+          this.dealDamage(enemy, proj.damage, proj.type, tower, towerType);
+          applyOnHitEffects(enemy);
         }
       }
     } else {
       // Single target
       const target = this.state.enemies.find(e => e.id === proj.targetId);
       if (target && target.alive && !target.dying) {
-        this.dealDamage(target, proj.damage, proj.type, towerType);
+        this.dealDamage(target, proj.damage, proj.type, tower, towerType);
         if (proj.slowFactor && proj.slowDuration) {
           target.slowFactor = proj.slowFactor;
           target.slowTimer = proj.slowDuration;
           target.speed = target.baseSpeed * proj.slowFactor;
         }
-        if (proj.type === 'poison') {
-          target.poisonTimer = 4000;
-          target.poisonDamage = proj.damage * 0.5;
-        }
+        applyOnHitEffects(target);
       }
     }
   }
@@ -978,19 +1086,33 @@ export class GameEngine {
     return mult;
   }
 
-  private dealDamage(enemy: Enemy, damage: number, projType: string, towerType: string) {
+  private dealDamage(enemy: Enemy, damage: number, projType: string, sourceTower: Tower | undefined, attribution: string) {
     if (!enemy.alive || enemy.dying) return;
     // Banshee immune to frost/poison
-    if (enemy.type === 'banshee' && (projType === 'frost' || projType === 'poison')) return;
-    // Armored immune to physical
-    if (enemy.isArmored && ['arrow', 'cannonball', 'bolt', 'boulder'].includes(projType)) return;
+    if (enemy.type === 'banshee' && (projType === 'frost' || projType === 'poison')) {
+      if (Math.random() < 0.35) this.addFloatingText(enemy.x, enemy.y - 20, 'Immune!', '#CE93D8');
+      return;
+    }
+    // Armored: heavy physical resistance (not full immunity)
+    if (enemy.isArmored && PHYSICAL_PROJECTILES.includes(projType)) {
+      damage *= 1 - ARMOR_PHYSICAL_RESIST;
+    }
 
-    // Apply tower synergy bonus
-    const sourceTower = this.state.towers.find(t => t.type === towerType);
+    // Apply tower synergy bonus from the actual firing tower
     const synergyMult = this.getSynergyMultiplier(sourceTower, enemy);
-    damage = Math.round(damage * synergyMult);
+    damage *= synergyMult;
 
+    // Critical hit roll (specializations)
+    const spec = sourceTower?.specEffects;
+    let isCrit = false;
+    if (spec?.critChance && Math.random() < spec.critChance) {
+      isCrit = true;
+      damage *= spec.critMult ?? 2;
+    }
+
+    damage = Math.max(1, Math.round(damage));
     enemy.hp -= damage;
+    enemy.hitFlash = 120;
     this.state.stats.damageDealt += damage;
 
     // Update boss HP bar
@@ -998,10 +1120,14 @@ export class GameEngine {
       this.state.bossHp = Math.max(0, enemy.hp);
     }
 
-    this.addFloatingText(enemy.x + (Math.random() - 0.5) * 20, enemy.y - 15, `-${Math.round(damage)}`, '#FF6B6B');
+    if (isCrit) {
+      this.addFloatingText(enemy.x + (Math.random() - 0.5) * 20, enemy.y - 18, `CRIT -${damage}`, '#FFD740', 1.3);
+    } else {
+      this.addFloatingText(enemy.x + (Math.random() - 0.5) * 20, enemy.y - 15, `-${damage}`, '#FF6B6B');
+    }
 
     if (enemy.hp <= 0) {
-      this.killEnemy(enemy, towerType);
+      this.killEnemy(enemy, attribution);
     }
   }
 
@@ -1047,6 +1173,8 @@ export class GameEngine {
       returning: false,
     };
     this.state.alliedUnits.push(unit);
+    if (unitType === 'hero' || unitType === 'paladin') SFX.heroSpawn();
+    else SFX.allySpawn();
   }
 
   private updateAlliedUnits(dt: number) {
@@ -1082,7 +1210,7 @@ export class GameEngine {
           unit.attackTimer -= dt;
           if (unit.attackTimer <= 0) {
             unit.attackTimer = unit.attackCooldown;
-            this.dealDamage(nearestEnemy, unit.damage, 'physical', unit.type);
+            this.dealDamage(nearestEnemy, unit.damage, 'physical', undefined, unit.type);
             this.addFloatingText(nearestEnemy.x, nearestEnemy.y - 25, `-${unit.damage}`, '#FFA726');
           }
         }
@@ -1132,10 +1260,13 @@ export class GameEngine {
     ability.active = ability.duration > 0;
     ability.activeTimer = ability.duration;
 
+    SFX.abilityActivate();
     if (type === 'lightningStorm') {
+      // Scales with wave so it stays relevant late-game
+      const stormDamage = 80 + this.state.stats.wave * 6;
       for (const enemy of this.state.enemies) {
         if (!enemy.alive || enemy.dying) continue;
-        this.dealDamage(enemy, 80, 'lightning', 'ability');
+        this.dealDamage(enemy, stormDamage, 'lightning', undefined, 'ability');
         this.spawnLightningParticles(540, 360, enemy.x, enemy.y);
       }
       this.triggerScreenShake(12, 600);
@@ -1375,6 +1506,37 @@ export class GameEngine {
     // Clear any manual sprite override so the level-based structure auto-applies
     tower.spriteVariant = undefined;
     this.addFloatingText(tower.x, tower.y - 30, `Level ${tower.level}!`, '#00E5FF', 1.2);
+    return true;
+  }
+
+  /** At level 3, choose one of two specialization paths (level 4). */
+  specializeTower(towerId: string, specId: string): boolean {
+    const tower = this.state.towers.find(t => t.id === towerId);
+    if (!tower || tower.level !== 3 || tower.specialization) return false;
+    const options = TOWER_SPECIALIZATIONS[tower.type];
+    const spec = options?.find(o => o.id === specId);
+    if (!spec || this.state.stats.gold < spec.cost) return false;
+
+    this.state.stats.gold -= spec.cost;
+    tower.level = 4;
+    tower.specialization = spec.id;
+    tower.specEffects = spec.effects;
+    tower.name = spec.name;
+    if (spec.statMods.damage) tower.damage = Math.round(tower.damage * spec.statMods.damage);
+    if (spec.statMods.range) tower.range *= spec.statMods.range;
+    if (spec.statMods.fireRate) tower.fireRate *= spec.statMods.fireRate;
+    if (spec.statMods.splashRadius && tower.splashRadius) tower.splashRadius *= spec.statMods.splashRadius;
+    tower.sellValue = Math.round(tower.sellValue + spec.cost * 0.6);
+    // Soul Harvester: skeletons rise twice as fast
+    if (spec.id === 'soulharvest' && tower.spawnCooldown) {
+      tower.spawnCooldown = Math.round(tower.spawnCooldown * 0.5);
+    }
+
+    this.addFloatingText(tower.x, tower.y - 34, `${spec.icon} ${spec.name}!`, '#FFD700', 1.35);
+    this.spawnExplosionParticles(tower.x, tower.y, '#FFD700');
+    this.triggerScreenShake(4, 250);
+    SFX.towerUpgrade();
+    this.notify();
     return true;
   }
 

@@ -14,6 +14,8 @@ import TowerShop from "../components/TowerShop";
 import MenuScreen from "../components/MenuScreen";
 import GameOverlay from "../components/GameOverlay";
 import SettingsPanel from "../components/SettingsPanel";
+import AchievementToast, { type ToastItem } from "../components/AchievementToast";
+import { checkAchievements } from "../game/achievements";
 import { Music, SFX } from "../game/audio";
 import { gameUiFonts, gameUiTheme } from "../lib/game-ui-theme";
 
@@ -23,24 +25,46 @@ let globalEngine: GameEngine | null = null;
 export default function Home() {
   const [gameState, setGameState] = useState<GameEngineState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const engineRef = useRef<GameEngine | null>(null);
   const initializedRef = useRef(false);
+  const toastKeyRef = useRef(0);
 
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
 
+    const onState = (state: GameEngineState) => {
+      setGameState({ ...state });
+      if (state.gameState === "playing" || state.gameState === "victory") {
+        const fresh = checkAchievements(state);
+        if (fresh.length > 0) {
+          const items = fresh.map(def => ({
+            key: ++toastKeyRef.current,
+            icon: def.icon,
+            name: def.name,
+            description: def.description,
+          }));
+          setToasts(prev => [...prev, ...items]);
+          for (const item of items) {
+            const key = item.key;
+            setTimeout(() => {
+              setToasts(prev => prev.filter(t => t.key !== key));
+            }, 4500);
+          }
+        }
+      }
+    };
+
     if (!globalEngine) {
-      globalEngine = new GameEngine(state => {
-        setGameState({ ...state });
-      });
+      globalEngine = new GameEngine(onState);
     } else {
-      globalEngine.setStateChangeCallback(state => {
-        setGameState({ ...state });
-      });
+      globalEngine.setStateChangeCallback(onState);
     }
 
     engineRef.current = globalEngine;
+    // Debug/testing hook
+    (window as unknown as Record<string, unknown>).__ftdEngine = globalEngine;
     setGameState({ ...globalEngine.getState() });
 
     return () => {
@@ -60,7 +84,9 @@ export default function Home() {
   );
 
   const handleRestart = useCallback(() => {
-    engineRef.current?.startGame();
+    // Restart on the same map and difficulty, not the defaults
+    const current = engineRef.current?.getState();
+    engineRef.current?.startGame(current?.mapId, current?.difficulty);
   }, []);
 
   const handlePause = useCallback(() => {
@@ -235,7 +261,10 @@ export default function Home() {
         <TowerShop state={gameState} engine={engineRef.current} />
       </div>
 
-{/* Settings Panel Overlay */}
+      {/* Achievement unlock toasts */}
+      <AchievementToast toasts={toasts} />
+
+      {/* Settings Panel Overlay */}
       {showSettings && (
         <SettingsPanel onClose={handleCloseSettings} />
       )}

@@ -8,7 +8,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { GameEngineState } from "../game/engine";
 import type { GameEngine } from "../game/engine";
 import type { TargetingMode, TowerType } from "../game/types";
-import { TOWER_DEFINITIONS } from "../game/constants";
+import { TOWER_DEFINITIONS, TOWER_SPECIALIZATIONS } from "../game/constants";
 import { renderTowerPreview } from "../game/renderer";
 import { SFX } from "../game/audio";
 import {
@@ -298,12 +298,75 @@ function SelectedTowerPanel({ state, engine }: { state: GameEngineState; engine:
         </div>
       </div>
 
+      {/* Specialization choice at level 3 */}
+      {selectedTower.level === 3 && !selectedTower.specialization && TOWER_SPECIALIZATIONS[selectedTower.type] && (
+        <div>
+          <div style={{ color: gameUiTheme.gold, fontFamily: gameUiFonts.body, fontSize: 8, textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 4 }}>
+            ★ Choose a Specialization
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {TOWER_SPECIALIZATIONS[selectedTower.type]!.map((spec) => {
+              const affordable = state.stats.gold >= spec.cost;
+              return (
+                <motion.button
+                  key={spec.id}
+                  whileHover={affordable ? { scale: 1.01 } : {}}
+                  whileTap={affordable ? { scale: 0.99 } : {}}
+                  onClick={() => engine.specializeTower(selectedTower.id, spec.id)}
+                  disabled={!affordable}
+                  title={spec.description}
+                  style={{
+                    width: "100%",
+                    padding: "7px 9px",
+                    textAlign: "left",
+                    borderRadius: 4,
+                    border: `2px solid ${affordable ? `${gameUiTheme.gold}60` : gameUiTheme.border}`,
+                    background: affordable ? `${gameUiTheme.gold}0c` : "rgba(12, 22, 28, 0.6)",
+                    cursor: affordable ? "pointer" : "not-allowed",
+                    opacity: affordable ? 1 : 0.45,
+                    transition: "all 0.15s",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ color: gameUiTheme.text, fontFamily: gameUiFonts.body, fontSize: 10, fontWeight: 600 }}>
+                      {spec.icon} {spec.name}
+                    </span>
+                    <span style={{ color: gameUiTheme.gold, fontFamily: gameUiFonts.numbers, fontSize: 9 }}>
+                      {spec.cost}g
+                    </span>
+                  </div>
+                  <div style={{ color: gameUiTheme.muted, fontFamily: gameUiFonts.body, fontSize: 8, marginTop: 2, lineHeight: 1.35 }}>
+                    {spec.description}
+                  </div>
+                </motion.button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {selectedTower.specialization && (
+        <div style={{
+          padding: "6px",
+          borderRadius: 4,
+          background: `${gameUiTheme.gold}0c`,
+          border: `1px solid ${gameUiTheme.gold}40`,
+          color: gameUiTheme.gold,
+          fontFamily: gameUiFonts.body,
+          fontSize: 9,
+          fontWeight: 600,
+          textAlign: "center",
+        }}>
+          ★ Specialized — Level 4
+        </div>
+      )}
+
       <div style={{ display: "flex", gap: 5 }}>
         {selectedTower.level < 3 ? (
           <motion.button
             whileHover={canUpgrade ? { scale: 1.02 } : {}}
             whileTap={canUpgrade ? { scale: 0.98 } : {}}
-            onClick={() => { engine.upgradeTower(selectedTower.id); SFX.towerUpgrade(); }}
+            onClick={() => { if (engine.upgradeTower(selectedTower.id)) SFX.towerUpgrade(); }}
             disabled={!canUpgrade}
             style={{
               flex: 1,
@@ -316,7 +379,7 @@ function SelectedTowerPanel({ state, engine }: { state: GameEngineState; engine:
               Upgrade · {selectedTower.upgradeCost}
             </div>
           </motion.button>
-        ) : (
+        ) : selectedTower.level === 3 && !TOWER_SPECIALIZATIONS[selectedTower.type] ? (
           <div style={{
             flex: 1,
             padding: "6px",
@@ -330,7 +393,7 @@ function SelectedTowerPanel({ state, engine }: { state: GameEngineState; engine:
           }}>
             Max Level
           </div>
-        )}
+        ) : null}
         <motion.button
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.98 }}

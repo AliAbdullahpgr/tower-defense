@@ -2,7 +2,7 @@
 // Fantasy Tower Defense — Game Constants & Definitions (Mega Expansion)
 // ============================================================
 
-import type { TowerDefinition, EnemyDefinition, WaveConfig, MapConfig, ActiveAbility } from './types';
+import type { TowerDefinition, EnemyDefinition, WaveConfig, MapConfig, ActiveAbility, TowerSpecialization } from './types';
 
 export const CELL_SIZE = 60;
 export const GRID_COLS = 18;
@@ -358,6 +358,149 @@ export const TOWER_DEFINITIONS: Record<string, TowerDefinition> = {
 };
 
 // ============================================================
+// TOWER SPECIALIZATIONS
+// At max level (3), projectile towers choose one of two paths.
+// Choosing a path upgrades the tower to level 4 with unique effects.
+// ============================================================
+
+export const TOWER_SPECIALIZATIONS: Partial<Record<string, [TowerSpecialization, TowerSpecialization]>> = {
+  archer: [
+    {
+      id: 'sharpshooter', name: 'Sharpshooter', icon: '🎯', cost: 180,
+      description: '+40% range, 25% chance to critically strike for 3x damage.',
+      statMods: { damage: 1.2, range: 1.4 },
+      effects: { critChance: 0.25, critMult: 3 },
+    },
+    {
+      id: 'rapidfire', name: 'Rapid Fire', icon: '🏹', cost: 180,
+      description: 'Doubles attack speed. Arrows fly in a relentless stream.',
+      statMods: { fireRate: 2.0 },
+    },
+  ],
+  mage: [
+    {
+      id: 'inferno', name: 'Inferno Mage', icon: '🔥', cost: 280,
+      description: 'Fireballs ignite enemies, burning for heavy damage over 3s.',
+      statMods: { damage: 1.15 },
+      effects: { burnDps: 35, burnDuration: 3000 },
+    },
+    {
+      id: 'archmage', name: 'Archmage', icon: '✨', cost: 280,
+      description: '+60% damage and +50% blast radius. Pure arcane devastation.',
+      statMods: { damage: 1.6, splashRadius: 1.5 },
+    },
+  ],
+  cannon: [
+    {
+      id: 'mortar', name: 'Mortar', icon: '💥', cost: 320,
+      description: 'Massive shells: +80% damage and +40% blast radius, slower reload.',
+      statMods: { damage: 1.8, splashRadius: 1.4, fireRate: 0.8 },
+    },
+    {
+      id: 'shrapnel', name: 'Shrapnel Cannon', icon: '⚙️', cost: 320,
+      description: '+70% reload speed, shells crit for 2x damage 20% of the time.',
+      statMods: { fireRate: 1.7 },
+      effects: { critChance: 0.2, critMult: 2 },
+    },
+  ],
+  frost: [
+    {
+      id: 'deepfreeze', name: 'Deep Freeze', icon: '🧊', cost: 240,
+      description: '30% chance to freeze enemies solid for 1.5s.',
+      statMods: { damage: 1.3 },
+      effects: { freezeChance: 0.3, freezeDuration: 1500 },
+    },
+    {
+      id: 'blizzard', name: 'Blizzard', icon: '❄️', cost: 240,
+      description: 'Slows become brutal: enemies crawl at 25% speed for 4s.',
+      statMods: { range: 1.25 },
+      effects: { slowFactor: 0.25, slowDuration: 4000 },
+    },
+  ],
+  lightning: [
+    {
+      id: 'tempest', name: 'Tempest', icon: '🌩️', cost: 360,
+      description: 'Chain lightning jumps to 3 extra targets.',
+      statMods: { damage: 1.15 },
+      effects: { chainBonus: 3 },
+    },
+    {
+      id: 'thunderlord', name: 'Thunderlord', icon: '⚡', cost: 360,
+      description: '+50% damage and chains lose no power between jumps.',
+      statMods: { damage: 1.5 },
+      effects: { chainFullDamage: true },
+    },
+  ],
+  poison: [
+    {
+      id: 'plague', name: 'Plaguebringer', icon: '☣️', cost: 260,
+      description: 'Toxins last 8s and deal double damage over time.',
+      statMods: { range: 1.2 },
+      effects: { poisonMult: 2, poisonDuration: 8000 },
+    },
+    {
+      id: 'venom', name: 'Venomancer', icon: '🐍', cost: 260,
+      description: '+60% direct damage, venom crits for 2.5x 20% of the time.',
+      statMods: { damage: 1.6 },
+      effects: { critChance: 0.2, critMult: 2.5 },
+    },
+  ],
+  ballista: [
+    {
+      id: 'penetrator', name: 'Penetrator', icon: '🗡️', cost: 400,
+      description: 'Bolts crit for 3x damage 30% of the time.',
+      statMods: { fireRate: 1.25 },
+      effects: { critChance: 0.3, critMult: 3 },
+    },
+    {
+      id: 'siegebreaker', name: 'Siegebreaker', icon: '🛡️', cost: 400,
+      description: '+120% damage. One bolt, one kill.',
+      statMods: { damage: 2.2 },
+    },
+  ],
+  catapult: [
+    {
+      id: 'meteor', name: 'Meteor Thrower', icon: '☄️', cost: 450,
+      description: 'Boulders ignite where they land, burning enemies for 4s.',
+      statMods: { damage: 1.3 },
+      effects: { burnDps: 45, burnDuration: 4000 },
+    },
+    {
+      id: 'trebuchet', name: 'Trebuchet', icon: '🏰', cost: 450,
+      description: '+50% range and +60% damage. Hits the whole map.',
+      statMods: { damage: 1.6, range: 1.5 },
+    },
+  ],
+  tesla: [
+    {
+      id: 'supercoil', name: 'Supercoil', icon: '🔋', cost: 480,
+      description: 'Arcs jump to 4 extra targets with no damage falloff.',
+      statMods: {},
+      effects: { chainBonus: 4, chainFullDamage: true },
+    },
+    {
+      id: 'overload', name: 'Overload', icon: '💫', cost: 480,
+      description: '+80% damage, 15% chance to crit for 2x.',
+      statMods: { damage: 1.8 },
+      effects: { critChance: 0.15, critMult: 2 },
+    },
+  ],
+  necromancer: [
+    {
+      id: 'lich', name: 'Lich King', icon: '👑', cost: 380,
+      description: 'Dark bolts deal +70% damage and corrupt foes with double-strength poison.',
+      statMods: { damage: 1.7 },
+      effects: { poisonMult: 2, poisonDuration: 6000 },
+    },
+    {
+      id: 'soulharvest', name: 'Soul Harvester', icon: '💀', cost: 380,
+      description: 'Commands 3 extra skeletons that rise twice as fast.',
+      statMods: {},
+    },
+  ],
+};
+
+// ============================================================
 // ENEMY DEFINITIONS
 // ============================================================
 
@@ -428,7 +571,7 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     type: 'armored', name: 'Iron Juggernaut',
     hp: 500, speed: 0.8, reward: 45, damage: 4, size: 28,
     color: '#607D8B', emoji: '🛡️',
-    description: 'Fully armored — immune to physical damage. Use magic towers!',
+    description: 'Heavy plate armor — takes only 30% physical damage. Use magic!',
     isArmored: true,
   },
   healer: {
@@ -476,7 +619,7 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     type: 'magmaCrab', name: 'Magma Crab',
     hp: 400, speed: 0.75, reward: 40, damage: 3, size: 28,
     color: '#BF360C', emoji: '🦀',
-    description: 'Armored volcanic crab. Extremely tough shell, slow and relentless.',
+    description: 'Volcanic crab — its shell shrugs off 70% of physical damage.',
     isArmored: true,
   },
   scorpion: {
