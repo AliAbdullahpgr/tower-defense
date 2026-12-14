@@ -1,14 +1,4 @@
-import {
-  Castle,
-  Crown,
-  Trophy,
-  Settings,
-  BookOpen,
-  Swords,
-  Map as MapIcon,
-  Check,
-  Shield,
-} from "lucide-react";
+import { Castle, Swords, Map as MapIcon, Check, Shield } from "lucide-react";
 import { createInitialState } from "../game/engine";
 import { createWorld } from "../game/world3d";
 import type { BossType } from "../game/bosses";
@@ -292,14 +282,19 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
         </div>
         <nav className="realm-tabs">
           {TAB_CONFIG.map(({ id, label }, i) => {
-            const Icon = [Swords, Crown, Trophy, Settings, BookOpen][i];
+            const icon = ["play", "crown", "trophy", "gear", "book"][i];
             return (
               <button
                 key={id}
                 aria-pressed={id === activeTab}
                 onClick={() => setActiveTab(id)}
               >
-                <Icon size={17} />
+                <img
+                  src={"/art/" + icon + ".svg"}
+                  width="29"
+                  height="29"
+                  alt=""
+                />
                 {label}
               </button>
             );
@@ -377,7 +372,7 @@ function Battlefield({ mapId }: { mapId: MapId }) {
     let prev = 0,
       id = 0;
     function tick(t: number) {
-      if (terrain.current && t - prev > 66) {
+      if (terrain.current && t - prev > 32) {
         ctx.clearRect(0, 0, layer.width, layer.height);
         view!.render(terrain.current, Math.min(t - prev, 100), ctx);
         prev = t;
@@ -454,14 +449,13 @@ function PlayTab({
         <h3>
           <MapIcon size={16} /> Battlefield
         </h3>
-        {(Object.keys(MAP_LABELS) as MapId[]).map((id, i) => (
+        {(Object.keys(MAP_LABELS) as MapId[]).map(id => (
           <button
             className="map-option"
             key={id}
             onClick={() => setSelectedMap(id)}
             aria-pressed={selectedMap === id}
           >
-            <span>0{i + 1}</span>
             {MAP_LABELS[id].name}
             {selectedMap === id && <Check size={16} />}
           </button>

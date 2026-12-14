@@ -107,10 +107,10 @@ export default function GameCanvas({
           cell && def ? { ...cell, valid: canPlace } : undefined
         );
       else renderGame(ctx, engineState, dt);
-      if (cell && def) {
+      if (!view && cell && def) {
         const { col, row } = cell;
         ctx.save();
-        if (view) ctx.setTransform(view.ground);
+
         drawPlacementPreview(ctx, col, row, canPlace, def?.range ?? 0);
         ctx.restore();
       }

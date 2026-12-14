@@ -6,6 +6,7 @@ import { makeTowers } from "./towers3d";
 import { makeUnits } from "./units3d";
 import type { GameEngineState as State } from "./engine";
 import {
+  TOWER_DEFINITIONS,
   CELL_SIZE as C,
   CANVAS_WIDTH as W,
   CANVAS_HEIGHT as H,
@@ -95,15 +96,46 @@ export function createWorld(canvas: HTMLCanvasElement) {
     }
   }
   if (!alpha) scene.add(clouds);
-  const camera = new T.OrthographicCamera(
-    -9.8,
-    9.8,
-    9.8 / 1.5,
-    -9.8 / 1.5,
-    0.1,
-    100
+  const camera = new T.PerspectiveCamera(31, W / H, 0.1, 130);
+  const wideCamera = new T.PerspectiveCamera();
+  const ray = new T.Raycaster(),
+    pointer = new T.Vector2();
+  const floor = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const start = performance.now();
+  let manual = false;
+  function ring(inner: number, outer: number, opacity: number) {
+    const mesh = new T.Mesh(
+      new T.RingGeometry(inner, outer, 96),
+      new T.MeshBasicMaterial({
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        side: T.DoubleSide,
+      })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    scene.add(mesh);
+    return mesh;
+  }
+  const radius = ring(0.987, 1, 0.91),
+    halo = ring(0, 1, 0.105),
+    foot = ring(0.44, 0.51, 0.96);
+  const flash = new T.PointLight(0xa7ecff, 0, 18);
+  const bolts = new T.InstancedMesh(
+    new T.CylinderGeometry(1, 1, 1, 5),
+    new T.MeshBasicMaterial({ color: 0xe4fbff }),
+    12 * 10
   );
-  const wideCamera = new T.OrthographicCamera();
+  bolts.count = 0;
+  bolts.frustumCulled = false;
+  const segment = new T.Object3D(),
+    up = new T.Vector3(0, 1, 0),
+    fromBolt = new T.Vector3(),
+    toBolt = new T.Vector3(),
+    axis = new T.Vector3();
+  scene.add(flash, bolts);
+  if (!alpha) scene.fog = new T.FogExp2(0xc6e6ef, 0.008);
   const sun = new T.DirectionalLight(0xffefd0, 2.15);
   sun.target.position.set(9, 0, 6);
   sun.position.set(0, 15, 12);
@@ -141,13 +173,13 @@ export function createWorld(canvas: HTMLCanvasElement) {
   let land: T.Group | undefined,
     map = "",
     time = 0,
-    angle = 0,
-    tilt = 35,
+    angle = -13,
+    tilt = 48,
     zoom = 1;
   const point = new T.Vector3(),
     matrix = new T.Matrix4(),
     color = new T.Color();
-  const ground = new DOMMatrix();
+
   const focus = new T.Vector3(9, 0, 6);
   function project(x: number, y: number, h = 0) {
     point.set(x / C, h, y / C).project(camera);
@@ -156,39 +188,38 @@ export function createWorld(canvas: HTMLCanvasElement) {
   function position() {
     const a = (angle * Math.PI) / 180,
       b = (tilt * Math.PI) / 180;
-    camera.position.setFromSphericalCoords(30, b, a).add(focus);
+    // Solve for the closest dolly distance that frames every map corner.
+    const tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+    let distance = 0;
+    for (const x of [-9.45, 9.45])
+      for (const z of [-6.45, 6.45]) {
+        const across = x * Math.cos(a) - z * Math.sin(a),
+          forward = x * Math.sin(a) + z * Math.cos(a);
+        const depth = forward * Math.sin(b);
+        distance = Math.max(
+          distance,
+          depth + Math.abs(across) / (tan * camera.aspect),
+          depth + Math.abs(forward * Math.cos(b)) / tan
+        );
+      }
+    camera.position.setFromSphericalCoords(distance / zoom, b, a).add(focus);
     camera.lookAt(focus);
-    camera.zoom =
-      zoom /
-      Math.max(
-        1,
-        ((18 * Math.abs(Math.sin(a)) + 12 * Math.abs(Math.cos(a)) + 1) *
-          Math.cos(b) +
-          2.7 * Math.sin(b)) /
-          13.06,
-        (18 * Math.abs(Math.cos(a)) + 12 * Math.abs(Math.sin(a)) + 1) / 19.6
-      );
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    const o = project(0, 0),
-      u = project(C, 0),
-      v = project(0, C);
-    ground.a = (u.x - o.x) / C;
-    ground.b = (u.y - o.y) / C;
-    ground.c = (v.x - o.x) / C;
-    ground.d = (v.y - o.y) / C;
-    ground.e = o.x;
-    ground.f = o.y;
   }
   position();
   function pick(x: number, y: number) {
-    return ground.inverse().transformPoint({ x, y });
+    pointer.set((x / W) * 2 - 1, 1 - (y / H) * 2);
+    ray.setFromCamera(pointer, camera);
+    const p = ray.ray.intersectPlane(floor, point);
+    return p ? { x: p.x * C, y: p.z * C } : { x: -C, y: -C };
   }
   function reset() {
+    manual = true;
     focus.set(9, 0, 6);
     zoom = 1;
-    angle = 0;
-    tilt = 35;
+    angle = -13;
+    tilt = 48;
     position();
   }
   function gesture(
@@ -200,14 +231,15 @@ export function createWorld(canvas: HTMLCanvasElement) {
     yaw = 0,
     pitch = 0
   ) {
+    manual = true;
     const before = pick(x - dx, y - dy);
-    zoom = T.MathUtils.clamp(zoom * scale, 0.74, 3.5);
+    zoom = T.MathUtils.clamp(zoom * scale, 0.58, 4.2);
     angle += yaw;
     tilt = T.MathUtils.clamp(tilt + pitch, 10, 65);
     position();
     const after = pick(x, y);
-    focus.x = T.MathUtils.clamp(focus.x + (before.x - after.x) / C, 0, 18);
-    focus.z = T.MathUtils.clamp(focus.z + (before.y - after.y) / C, 0, 12);
+    focus.x = T.MathUtils.clamp(focus.x + (before.x - after.x) / C, -4, 22);
+    focus.z = T.MathUtils.clamp(focus.z + (before.y - after.y) / C, -3, 15);
     position();
   }
   function spark(x: number, y: number, h: number, r: number, tint: string) {
@@ -230,6 +262,21 @@ export function createWorld(canvas: HTMLCanvasElement) {
       land = terrain3d(s, !alpha);
       scene.add(land);
       map = s.mapId;
+    }
+    const elapsed = (performance.now() - start) / 1000;
+    if (s.selectedTowerType) manual = true;
+    if (!manual && !reduced.matches) {
+      if (alpha) {
+        angle = 24 * Math.sin(elapsed * 0.18) - 8;
+        tilt = 49 + 6 * Math.cos(elapsed * 0.26);
+      } else {
+        const ease = Math.max(0, 1 - elapsed / 1.85) ** 3;
+        if (!ease) manual = true;
+        angle = -13 - 29 * ease;
+        tilt = 48 + 15 * ease;
+        zoom = 1 + 0.49 * ease;
+      }
+      position();
     }
     time += (dt * s.speedMultiplier) / 1000;
     kingdom.update(s);
@@ -325,37 +372,74 @@ export function createWorld(canvas: HTMLCanvasElement) {
         }
       }
     }
+    const selected = s.towers.find(t => t.id === s.selectedTowerId);
+    const target = preview ?? selected;
+    const range =
+      preview && s.selectedTowerType
+        ? TOWER_DEFINITIONS[s.selectedTowerType].range
+        : selected
+          ? selected.range * (1 + selected.powerBonus * 0.15)
+          : 0;
+    for (const circle of [radius, halo, foot]) {
+      circle.visible = !!target;
+      if (!target) continue;
+      circle.position.set(target.col + 0.5, 0.052, target.row + 0.5);
+      circle.scale.setScalar(circle === foot ? 1 : range);
+      circle.material.color.set(
+        preview ? (preview.valid ? 0xbaff96 : 0xff9369) : 0xffda71
+      );
+    }
+    const storm = s.abilities.find(a => a.type === "lightningStorm");
+    const age = storm ? storm.cooldown - storm.currentCooldown : Infinity;
+    flash.intensity = 0;
+    bolts.count = 0;
+    if (age >= 0 && age < 550) {
+      for (const e of s.enemies.slice(0, 12)) {
+        flash.position.set(e.x / C, 3, e.y / C);
+        if (!reduced.matches) flash.intensity = 48 * (1 - age / 550);
+        fromBolt.set(e.x / C, 0.32, e.y / C);
+        for (let j = 1; j <= 10; j++) {
+          const a = Math.floor(age / 78) * 4 + e.x + j * 17;
+          toBolt.set(
+            e.x / C + Math.sin(a) * 0.38,
+            0.32 + j * 0.61,
+            e.y / C + Math.cos(a) * 0.25
+          );
+          axis.subVectors(toBolt, fromBolt);
+          const r = 0.067 * (1 - age / 620);
+          segment.position.lerpVectors(fromBolt, toBolt, 0.5);
+          segment.scale.set(r, axis.length() + r, r);
+          segment.quaternion.setFromUnitVectors(up, axis.normalize());
+          segment.updateMatrix();
+          bolts.setMatrixAt(bolts.count++, segment.matrix);
+          fromBolt.copy(toBolt);
+          spark(toBolt.x * C, toBolt.z * C, toBolt.y, r * 1.6, "#91edff");
+        }
+      }
+      bolts.instanceMatrix.needsUpdate = true;
+    }
+    for (const t of s.towers) {
+      if (!t.attackAnim) continue;
+      const u = 1 - t.attackAnim;
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4;
+        spark(
+          t.x + C * u * 0.54 * Math.cos(a),
+          t.y + C * u * 0.54 * Math.sin(a),
+          1 + u * 0.62 + 0.1 * Math.sin(i),
+          0.06 * (1 - u),
+          "#ffdf86"
+        );
+      }
+    }
     sparks.instanceMatrix.needsUpdate = true;
     if (sparks.instanceColor) sparks.instanceColor.needsUpdate = true;
-    // Keep the playable area's logical 3:2 projection for picking and HUD.
-    // Render the extra scenery outside it using the same camera transform.
     wideCamera.copy(camera);
-    wideCamera.left *= expandX;
-    wideCamera.right *= expandX;
-    wideCamera.top *= expandY;
-    wideCamera.bottom *= expandY;
+    wideCamera.aspect = (camera.aspect * expandX) / expandY;
+    wideCamera.zoom = 1 / expandY;
     wideCamera.updateProjectionMatrix();
     clouds.position.x = 4 * Math.sin(performance.now() * 0.000055);
     renderer.render(scene, wideCamera);
-    ctx.save();
-    ctx.setTransform(ground);
-    const selected = s.towers.find(t => t.id === s.selectedTowerId);
-    if (selected) {
-      ctx.strokeStyle = "#ffe48e";
-      ctx.lineWidth = 2;
-      ctx.fillStyle = "rgba(255,224,120,.09)";
-      for (const radius of [
-        0.5,
-        selected.range * (1 + selected.powerBonus * 0.15),
-      ]) {
-        ctx.beginPath();
-        ctx.arc(selected.x, selected.y, radius * C, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.setLineDash([7, 5]);
-      }
-    }
-    ctx.restore();
     ctx.save();
     for (const e of [...s.enemies, ...s.alliedUnits]) {
       if (!e.alive || ("dying" in e && e.dying)) continue;
@@ -390,27 +474,6 @@ export function createWorld(canvas: HTMLCanvasElement) {
       ctx.fillText(t.text, p.x, p.y);
     }
     ctx.restore();
-    const storm = s.abilities.find(a => a.type === "lightningStorm");
-    if (storm && storm.cooldown - storm.currentCooldown < 550) {
-      ctx.save();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#f1fdff";
-      ctx.shadowColor = "#5bcaff";
-      ctx.shadowBlur = 8;
-      ctx.globalAlpha = 1 - (storm.cooldown - storm.currentCooldown) / 550;
-      for (const enemy of s.enemies.slice(0, 12)) {
-        const p = project(enemy.x, enemy.y, 0.4);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        for (let i = 1; i <= 8; i++)
-          ctx.lineTo(
-            p.x + 16 * Math.sin(time * 23 + i * 15 + p.x),
-            p.y - i * 31
-          );
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
     drawWaveAnnouncement(ctx, s);
     drawBossBar(ctx, s);
   }
@@ -419,9 +482,16 @@ export function createWorld(canvas: HTMLCanvasElement) {
     project,
     pick,
     gesture,
-    ground,
+
     reset,
     dispose() {
+      for (const circle of [foot, halo, radius]) {
+        circle.geometry.dispose();
+        circle.material.dispose();
+      }
+      bolts.geometry.dispose();
+      bolts.material.dispose();
+      bolts.dispose();
       clouds.geometry.dispose();
       clouds.material.dispose();
       clouds.dispose();

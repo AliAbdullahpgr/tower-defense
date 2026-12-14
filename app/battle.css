@@ -1105,3 +1105,15 @@ body,
     flex: 0 0 23%;
   }
 }
+
+.realm-tabs img {
+  filter: drop-shadow(0 2px 1px #ffffff95);
+}
+@media (max-width: 720px) {
+  .realm-tabs img {
+    width: 23px;
+  }
+  .realm-tabs button {
+    flex-shrink: 1;
+  }
+}
