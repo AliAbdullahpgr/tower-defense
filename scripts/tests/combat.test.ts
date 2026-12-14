@@ -1,0 +1,389 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { GameEngine } from "../../client/src/game/engine";
+import {
+  ENEMY_DEFINITIONS,
+  GRID_COLS,
+  GRID_ROWS,
+  MAP_CONFIGS,
+  TOWER_DEFINITIONS,
+  WAVE_CONFIGS,
+} from "../../client/src/game/constants";
+import type {
+  EnemyType,
+  TowerType,
+  MapId,
+  Difficulty,
+} from "../../client/src/game/types";
+
+vi.mock("../../client/src/game/audio", () => ({
+  SFX: new Proxy({}, { get: () => () => {} }),
+}));
+
+beforeEach(() => {
+  let seed = 52;
+  vi.spyOn(Math, "random").mockImplementation(
+    () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+// Only substitute the browser clock and audio. All combat runs via GameEngine.loop.
+function launch(map: MapId = "serpentine", difficulty: Difficulty = "normal") {
+  let frame: FrameRequestCallback | undefined;
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => {
+    frame = fn;
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {
+    frame = undefined;
+  });
+  const engine = new GameEngine(() => {});
+  engine.startGame(map, difficulty);
+  const state = engine.getState();
+  function step() {
+    if (!frame) throw Error("No frame scheduled in " + state.gameState);
+    const fn = frame;
+    frame = undefined;
+    fn((now += 40));
+  }
+  return { engine, state, step, scheduled: () => !!frame };
+}
+
+it.each(Object.keys(TOWER_DEFINITIONS) as TowerType[])(
+  "%s can deal damage and be sold",
+  type => {
+    const { engine, state, step } = launch("serpentine", "easy");
+    const def = TOWER_DEFINITIONS[type];
+    // The Paladin Shrine costs more than the Easy starting budget.
+    if (state.stats.gold < def.cost) {
+      engine.startNextWave();
+      for (let i = 0; i < 150; i++) step();
+      engine.activateAbility("lightningStorm");
+      for (let i = 0; i < 100 && state.waveInProgress; i++) step();
+      expect(state.stats.wavesSurvived).toBe(1);
+    }
+    const gold = state.stats.gold;
+    expect(engine.placeTower(0, 5, type)).toBe(false);
+    expect(engine.placeTower(1, 4, type)).toBe(true);
+    const tower = state.towers[0];
+    expect(engine.placeTower(1, 4, "archer")).toBe(false);
+    expect(state.stats.gold).toBe(gold - def.cost);
+    engine.startNextWave();
+    let spawned = false,
+      shot = false,
+      hit = false;
+    for (let i = 0; i < 200; i++) {
+      step();
+      spawned ||= state.alliedUnits.some(u => u.towerId === tower.id);
+      shot ||= state.projectiles.some(p => p.towerId === tower.id);
+      hit ||= state.enemies.some(e => e.hp < e.maxHp);
+    }
+    if (def.spawnsUnits) expect(spawned).toBe(true);
+    if (def.fireRate > 0) expect(shot).toBe(true);
+    expect(hit).toBe(true);
+    const balance = state.stats.gold;
+    expect(engine.sellTower(tower.id)).toBe(true);
+    expect(state.stats.gold).toBe(balance + tower.sellValue);
+    expect(engine.canPlaceTower(1, 4)).toBe(true);
+    expect(state.alliedUnits).toHaveLength(0);
+  }
+);
+
+it("pauses, resumes and loses an undefended run", () => {
+  const { engine, state, step, scheduled } = launch();
+  engine.pauseGame();
+  expect(scheduled()).toBe(false);
+  engine.pauseGame();
+  for (let n = 0; n < 10000 && state.gameState === "playing"; n++) step();
+  expect(state.gameState).toBe("defeat");
+  expect(scheduled()).toBe(false);
+});
+
+function play(
+  map: MapId,
+  {
+    endless = false,
+    limit = 16,
+    useAbilities = true,
+    difficulty = "normal",
+  }: {
+    endless?: boolean;
+    limit?: number;
+    useAbilities?: boolean;
+    difficulty?: Difficulty;
+  } = {}
+) {
+  const { engine, state, step } = launch(map, difficulty);
+  if (endless) engine.toggleEndlessMode();
+  const seen = new Set<EnemyType>();
+  const order: TowerType[] = [
+    "lightning",
+    "tesla",
+    "frost",
+    "tesla",
+    "mage",
+    "tesla",
+  ];
+  const spots = state.waypoints.slice(1, -1).flatMap(([x, z]) => [
+    [x + 1, z + 1],
+    [x - 1, z - 1],
+    [x + 1, z - 1],
+    [x - 1, z + 1],
+  ]);
+  const cells = [...(MAP_CONFIGS[map].powerSpots ?? []), ...spots];
+  let index = 0;
+  for (
+    let frame = 0;
+    frame < 120000 && state.gameState === "playing";
+    frame++
+  ) {
+    if (!state.waveInProgress) {
+      if (
+        endless &&
+        state.stats.wavesSurvived >= WAVE_CONFIGS.length &&
+        seen.size === Object.keys(ENEMY_DEFINITIONS).length
+      )
+        break;
+      engine.startNextWave();
+    }
+    if (frame % 25 === 0) {
+      const type = order[index] ?? "tesla";
+      const cell = cells.find(([x, z]) => engine.canPlaceTower(x, z));
+      if (cell && index < limit && engine.placeTower(cell[0], cell[1], type))
+        index++;
+      if (index >= 4) for (const t of state.towers) engine.upgradeTower(t.id);
+      if (useAbilities && state.enemies.length)
+        engine.activateAbility("goldRush");
+      if (
+        useAbilities &&
+        (state.enemies.length >= 5 || state.enemies.some(e => e.isBoss))
+      ) {
+        engine.activateAbility("freezeWave");
+        engine.activateAbility("lightningStorm");
+      }
+    }
+    step();
+    for (const enemy of state.enemies) {
+      seen.add(enemy.type);
+      if (!Number.isFinite(enemy.x + enemy.y + enemy.hp))
+        throw Error("Invalid " + enemy.type);
+    }
+  }
+  console.log(
+    map,
+    endless ? "endless" : difficulty,
+    limit,
+    state.stats.gold,
+    state.gameState,
+    state.stats.wavesSurvived,
+    state.stats.lives,
+    seen.size
+  );
+  return { state, seen };
+}
+
+it.each(Object.keys(MAP_CONFIGS) as MapId[])(
+  "wins the full normal campaign on %s",
+  map => {
+    const { state } = play(map);
+    expect(state.gameState).toBe("victory");
+    expect(state.stats.wavesSurvived).toBe(WAVE_CONFIGS.length);
+    expect(state.stats.lives).toBeGreaterThan(0);
+  },
+  30000
+);
+
+it("encounters every enemy in a single endless run", () => {
+  const { seen, state } = play("serpentine", { endless: true });
+  expect([...seen].sort()).toEqual(Object.keys(ENEMY_DEFINITIONS).sort());
+  expect(state.stats.wavesSurvived).toBeGreaterThan(WAVE_CONFIGS.length);
+}, 30000);
+
+it("rejects off-board coordinates without spending gold", () => {
+  const { engine, state } = launch();
+  const gold = state.stats.gold;
+  for (const [x, z] of [
+    [-1, 1],
+    [GRID_COLS, 0],
+    [3, -1],
+    [3, GRID_ROWS],
+    [0.5, 1],
+    [1, NaN],
+  ]) {
+    expect(engine.canPlaceTower(x, z)).toBe(false);
+    expect(engine.placeTower(x, z, "archer")).toBe(false);
+  }
+  expect(state.stats.gold).toBe(gold);
+});
+
+it("keeps every configured enemy and ends each boss wave with its leader", () => {
+  const { engine, state } = launch();
+  for (const wave of WAVE_CONFIGS) {
+    const offset = state.spawnQueue.length;
+    if (offset === 0) engine.startNextWave();
+    else {
+      expect(engine.canSendNextWave()).toBe(true);
+      engine.sendNextWaveDuringWave();
+    }
+    const queued = state.spawnQueue.slice(offset).map(e => e.type);
+    const expected = wave.enemies.flatMap(g =>
+      Array<EnemyType>(g.count).fill(g.type)
+    );
+    if (wave.bossType) {
+      if (!expected.includes(wave.bossType)) expected.push(wave.bossType);
+      expect(queued.at(-1)).toBe(wave.bossType);
+    }
+    expect(queued.sort(), "wave " + wave.waveNumber).toEqual(expected.sort());
+  }
+  expect(engine.canSendNextWave()).toBe(false);
+});
+
+it.runIf(process.env.COMBAT_BALANCE === "1")(
+  "compares Serpentine tower budgets without abilities",
+  () => {
+    for (const difficulty of ["normal", "nightmare"] as const) {
+      for (const limit of [4, 8, 16]) {
+        const { state } = play("serpentine", {
+          limit,
+          useAbilities: false,
+          difficulty,
+        });
+        expect(["victory", "defeat"]).toContain(state.gameState);
+      }
+    }
+  },
+  30000
+);
+
+// Controlled matchups supplement the unmodified campaigns above. Seed one
+// paid placement and one queue entry, then let the ordinary game loop run.
+it.each(Object.keys(ENEMY_DEFINITIONS) as EnemyType[])(
+  "checks every tower against %s",
+  enemy => {
+    const hits: TowerType[] = [];
+    const misses: TowerType[] = [];
+    for (const type of Object.keys(TOWER_DEFINITIONS) as TowerType[]) {
+      const { engine, state, step } = launch();
+      const def = TOWER_DEFINITIONS[type];
+      state.stats.gold = def.cost;
+      expect(engine.placeTower(2, 4, type)).toBe(true);
+      engine.startNextWave();
+      state.spawnQueue = [{ type: enemy, delay: 0, timer: 0 }];
+      let hit = false;
+      for (let i = 0; i < 375 && state.waveInProgress; i++) {
+        step();
+        const target = state.enemies.find(e => e.type === enemy);
+        if (!target) continue;
+        expect(Number.isFinite(target.hp)).toBe(true);
+        if (enemy === "banshee" && (type === "poison" || type === "frost")) {
+          expect(target.slowTimer).toBe(0);
+          expect(target.poisonTimer).toBe(0);
+        }
+        if (target.hp < target.maxHp) {
+          hit = true;
+          break;
+        }
+      }
+      if (ENEMY_DEFINITIONS[enemy].isFlying)
+        expect(hit, type).toBe(!!def.isAirCapable);
+      if (enemy === "banshee" && (type === "poison" || type === "frost"))
+        expect(hit, type).toBe(false);
+      if (hit) hits.push(type);
+      else misses.push(type);
+      engine.stopGame();
+    }
+    console.log(enemy, hits.length, "hit; no hit:", misses.join(","));
+    expect(hits.length).toBeGreaterThan(0);
+  }
+);
+
+import {
+  bosses,
+  bossPhase,
+  bossDamage,
+  bossPace,
+} from "../../client/src/game/bosses";
+
+it.each(bosses.map(b => b.type))(
+  "plays a full single-boss challenge against %s",
+  type => {
+    const { engine, state: initial, step } = launch();
+    engine.startGame("serpentine", "normal", type);
+    const s = engine.getState();
+    expect(initial.trial).toBeUndefined();
+    expect(s.stats.lives).toBe(1);
+    expect(s.nextWavePreview).toEqual([{ type, count: 1 }]);
+    engine.toggleEndlessMode();
+    expect(s.endlessMode).toBe(false);
+    for (const [x, z] of [
+      [5, 4],
+      [9, 6],
+      [13, 5],
+      [6, 3],
+      [8, 5],
+      [10, 7],
+      [12, 4],
+      [4, 3],
+      [14, 4],
+      [5, 3],
+      [6, 6],
+      [8, 7],
+      [10, 4],
+    ]) {
+      engine.placeTower(x, z, "tesla");
+    }
+    for (const t of s.towers) engine.upgradeTower(t.id);
+    engine.startNextWave();
+    engine.sendNextWaveDuringWave();
+    expect(s.spawnQueue.map(i => i.type)).toEqual([type]);
+    step();
+    const enemy = s.enemies[0];
+    expect(enemy.maxHp).toBe(GameEngine.previewBoss(type).enemies[0].maxHp);
+    let split = false,
+      freeze = false;
+    for (let i = 0; i < 4000 && s.gameState === "playing"; i++) {
+      if (!freeze && enemy.pathIndex >= 3) {
+        engine.activateAbility("freezeWave");
+        freeze = true;
+      }
+      step();
+      if (
+        s.enemies.filter(e => e.type === "splitterBoss" && !e.isBoss).length ===
+        2
+      )
+        split = true;
+    }
+    if (type === "splitterBoss") expect(split).toBe(true);
+    expect(s.gameState).toBe("victory");
+    expect(s.stats.bossesKilled).toBe(1);
+  }
+);
+it("applies each guard and speed phase at its threshold", () => {
+  const unit = (type: Parameters<typeof GameEngine.previewBoss>[0]) =>
+    GameEngine.previewBoss(type).enemies[0];
+  const lion = unit("bossQuadrupedLion");
+  lion.bossTime = 6200;
+  expect(bossDamage(lion, false)).toBe(0.5);
+  const wolf = unit("bossQuadrupedWolf");
+  wolf.bossTime = 4100;
+  expect(bossPace(wolf)).toBe(1.7);
+  const horse = unit("bossQuadrupedHorse");
+  horse.bossTime = 4200;
+  expect(bossPhase(horse)).toBe("Ghost stride");
+  const titan = unit("bossTitan");
+  titan.hp = titan.maxHp * 0.29;
+  expect(bossPace(titan)).toBe(2);
+  expect(bossDamage(titan, true)).toBe(1.4);
+  const stone = unit("bossQuadrupedStoneBear");
+  expect(bossDamage(stone, true)).toBe(0.6);
+  expect(bossDamage(stone, false)).toBe(1);
+  const fire = unit("bossDragon");
+  expect(bossDamage(fire, false)).toBe(0.8);
+  fire.hp /= 2;
+  expect(bossDamage(fire, false)).toBe(1);
+});

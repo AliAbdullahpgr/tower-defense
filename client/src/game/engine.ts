@@ -1,3 +1,4 @@
+import {bossPace,bossPhase,bossDamage,bossInfo,type BossType} from './bosses';
 // ============================================================
 // Fantasy Tower Defense — Game Engine (Mega Expansion)
 // ============================================================
@@ -9,7 +10,7 @@ import type {
   TowerType, EnemyType, TargetingMode, Difficulty, MapId
 } from './types';
 import {
-  CELL_SIZE, ENEMY_DEFINITIONS, TOWER_DEFINITIONS,
+  CELL_SIZE, GRID_COLS, GRID_ROWS, ENEMY_DEFINITIONS, TOWER_DEFINITIONS,
   WAVE_CONFIGS, STARTING_GOLD, STARTING_LIVES,
   getPathCells, MAP_CONFIGS, ABILITY_DEFINITIONS, DIFFICULTY_MULTIPLIERS,
   TOWER_SPECIALIZATIONS
@@ -20,6 +21,7 @@ const PHYSICAL_PROJECTILES = ['arrow', 'cannonball', 'bolt', 'boulder'];
 const ARMOR_PHYSICAL_RESIST = 0.7; // armored enemies take 30% physical damage
 
 export interface GameEngineState {
+  trial?: BossType;
   enemies: Enemy[];
   towers: Tower[];
   projectiles: Projectile[];
@@ -62,7 +64,7 @@ function createAbilities(): ActiveAbility[] {
   }));
 }
 
-function createInitialState(mapId: MapId = 'serpentine', difficulty: Difficulty = 'normal'): GameEngineState {
+export function createInitialState(mapId: MapId = 'serpentine', difficulty: Difficulty = 'normal'): GameEngineState {
   const mapConfig = MAP_CONFIGS[mapId];
   const waypoints = mapConfig.waypoints as Array<[number, number]>;
   const diffMult = DIFFICULTY_MULTIPLIERS[difficulty];
@@ -166,11 +168,20 @@ export class GameEngine {
     this.onStateChange = cb;
   }
 
-  startGame(mapId: MapId = 'serpentine', difficulty: Difficulty = 'normal') {
+  startGame(mapId: MapId = 'serpentine', difficulty: Difficulty = 'normal', trial?: BossType) {
     cancelAnimationFrame(this.animFrameId);
     this.state = createInitialState(mapId, difficulty);
     this.state.gameState = 'playing';
     this.state.waveCountdown = 3000;
+    if(trial){
+      this.state.trial=trial;
+      const wave=WAVE_CONFIGS.find(w=>w.bossType===trial)!.waveNumber;
+      this.state.stats.gold=500+wave*115;
+      this.state.stats.goldEarned=0;
+      this.state.stats.lives=1;
+      this.state.stats.totalWaves=1;
+      this.state.waveCountdown=30000;
+    }
     this.updateNextWavePreview();
     this.notify();
     this.lastTime = performance.now();
@@ -231,6 +242,7 @@ export class GameEngine {
   }
 
   private getWaveConfigFor(waveNumber: number) {
+    if(this.state.trial)return {waveNumber:1,enemies:[],reward:0,isBoss:true,bossType:this.state.trial};
     return WAVE_CONFIGS[waveNumber - 1] || this.generateEndlessWave(waveNumber);
   }
 
@@ -248,11 +260,12 @@ export class GameEngine {
   ) {
     const queue: Array<{ type: EnemyType; delay: number; timer: number }> = [];
 
+    // Reserve one configured leader for the final spawn. Other bosses stay in their groups.
+    let reserved = false;
     for (const group of config.enemies) {
-      const isBossGroup = ENEMY_DEFINITIONS[group.type]?.isBoss;
-      if (includeBossLeader && isBossGroup) continue;
-
-      for (let i = 0; i < group.count; i++) {
+      const reserve = includeBossLeader && !reserved && group.type === config.bossType && group.count > 0;
+      if (reserve) reserved = true;
+      for (let i = 0; i < group.count - Number(reserve); i++) {
         queue.push({
           type: group.type,
           delay: group.delay,
@@ -271,10 +284,11 @@ export class GameEngine {
 
   private getBossStats(type: EnemyType) {
     const def = ENEMY_DEFINITIONS[type];
-    const waveScale = 1 + (this.state.stats.wave - 1) * 0.18;
+    const wave = this.state.trial ? WAVE_CONFIGS.find(w=>w.bossType===type)!.waveNumber : this.state.stats.wave;
+    const waveScale = 1 + (wave - 1) * 0.18;
     return {
       hp: Math.round(def.hp * waveScale * 2.75),
-      damage: Math.max(def.damage, Math.round(def.damage * (1.15 + this.state.stats.wave * 0.015))),
+      damage: Math.max(def.damage, Math.round(def.damage * (1.15 + wave * 0.015))),
       reward: Math.round(def.reward * 1.35),
       size: Math.round(def.size * 1.08),
     };
@@ -309,6 +323,7 @@ export class GameEngine {
       s.bossActive = false;
       s.stats.wavesSurvived = s.stats.wave;
 
+      if(s.trial){s.gameState='victory';SFX.victory();return;}
       // Works for both scripted and endless waves
       const waveConfig = this.getWaveConfigFor(s.stats.wave);
       if (waveConfig) {
@@ -348,7 +363,7 @@ export class GameEngine {
 
   startNextWave() {
     const s = this.state;
-    if (s.waveInProgress) return;
+    if (s.gameState!=='playing' || s.waveInProgress) return;
     if (!s.endlessMode && s.stats.wave >= WAVE_CONFIGS.length) return;
 
     s.stats.wave++;
@@ -383,6 +398,7 @@ export class GameEngine {
   /** Stack the next wave on top of the current one (enemies added to existing spawn queue). */
   sendNextWaveDuringWave() {
     const s = this.state;
+    if(s.trial)return;
     // Must be actively playing with a wave in progress
     if (s.gameState !== 'playing' || !s.waveInProgress) return;
 
@@ -422,6 +438,7 @@ export class GameEngine {
   canSendNextWave(): boolean {
     const s = this.state;
     if (s.gameState !== 'playing' || !s.waveInProgress) return false;
+    if(s.trial)return false;
     // In endless mode, always allow
     if (s.endlessMode) return true;
     // Otherwise, check if there are waves left
@@ -480,13 +497,12 @@ export class GameEngine {
 
   private updateNextWavePreview() {
     const s = this.state;
+    if(s.trial){s.nextWavePreview=s.waveInProgress?[]:[{type:s.trial,count:1}];return;}
     const nextWaveIdx = s.stats.wave; // 0-indexed for next wave
     if (nextWaveIdx < WAVE_CONFIGS.length) {
       const config = WAVE_CONFIGS[nextWaveIdx];
-      const preview = config.enemies
-        .filter(e => !config.isBoss || !ENEMY_DEFINITIONS[e.type]?.isBoss)
-        .map(e => ({ type: e.type, count: e.count }));
-      if (config.isBoss && config.bossType) {
+      const preview = config.enemies.map(e => ({ type: e.type, count: e.count }));
+      if (config.isBoss && config.bossType && !preview.some(e => e.type === config.bossType)) {
         preview.push({ type: config.bossType, count: 1 });
       }
       s.nextWavePreview = preview;
@@ -506,6 +522,16 @@ export class GameEngine {
   // ============================================================
   // ENEMY MANAGEMENT
   // ============================================================
+
+  static previewBoss(type:BossType) {
+    const engine=new GameEngine(()=>{});
+    engine.state.stats.wave=WAVE_CONFIGS.find(w=>w.bossType===type)?.waveNumber??1;
+    engine.spawnEnemy(type);
+    const boss=engine.state.enemies[0];
+    boss.x=boss.y=0;
+    boss.moveAngle=Math.PI/2;
+    return engine.state;
+  }
 
   private spawnEnemy(type: EnemyType) {
     const def = ENEMY_DEFINITIONS[type];
@@ -559,6 +585,10 @@ export class GameEngine {
       splitCount: def.splitCount,
     };
     this.state.enemies.push(enemy);
+    if(enemy.isBoss && this.state.gameState==='playing'){
+      const info=bossInfo(type);
+      if(info)this.showAnnouncement(info.name+'  ·  '+info.title,2100);
+    }
   }
 
   private updateEnemies(dt: number) {
@@ -616,6 +646,14 @@ export class GameEngine {
         }
       }
 
+      if(enemy.type==='bossSerpent' && !enemy.molted && enemy.hp<=enemy.maxHp*.5){
+        enemy.molted=true;
+        enemy.poisonTimer=enemy.burnTimer=enemy.slowTimer=0;
+        enemy.slowFactor=1;
+        if(!enemy.frozen)enemy.speed=enemy.baseSpeed;
+        this.addFloatingText(enemy.x,enemy.y-28,'Shadow molt','#de94ff',1.4);
+        this.spawnDeathParticles(enemy.x,enemy.y,'#cc60ff');
+      }
       // Freeze/slow timers
       if (enemy.frozenTimer > 0) {
         enemy.frozenTimer -= dt;
@@ -635,6 +673,7 @@ export class GameEngine {
       }
       if (enemy.frozen) continue;
 
+      if(enemy.isBoss)enemy.bossTime=(enemy.bossTime??0)+dt;
       // Tunneler: periodically burrow
       if (enemy.type === 'tunneler') {
         enemy.tunnelTimer -= dt;
@@ -686,7 +725,9 @@ export class GameEngine {
       const dx = targetX - enemy.x;
       const dy = targetY - enemy.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      const moveSpeed = enemy.speed * enemy.slowFactor * CELL_SIZE * (dt / 1000);
+      const stride = enemy.isBoss && bossPhase(enemy)==='Ghost stride'
+        ? enemy.baseSpeed : enemy.speed * enemy.slowFactor;
+      const moveSpeed = stride * (enemy.isBoss?bossPace(enemy):1) * CELL_SIZE * (dt / 1000);
 
       if (dist <= moveSpeed) {
         enemy.x = targetX;
@@ -752,7 +793,7 @@ export class GameEngine {
       for (let i = 0; i < 2; i++) {
         const mini: Enemy = {
           id: nanoid(),
-          type: 'darkKnight',
+          type: 'splitterBoss', splitCount: 0,
           x: enemy.x + (i === 0 ? -20 : 20),
           y: enemy.y + (i === 0 ? -8 : 8),
           hp: Math.round(enemy.maxHp * 0.35),
@@ -819,7 +860,7 @@ export class GameEngine {
             this.spawnAlliedUnit(tower, tower.unitType || 'soldier');
           }
         }
-        continue; // unit towers don't fire projectiles themselves (except necromancer)
+        if (tower.type !== 'necromancer') continue;
       }
 
       tower.fireCooldown -= dt;
@@ -957,6 +998,7 @@ export class GameEngine {
     // Spec on-hit effects shared by every hit shape
     const applyOnHitEffects = (enemy: Enemy) => {
       if (!enemy.alive || enemy.dying) return;
+      if (enemy.type === 'banshee' && (proj.type === 'poison' || proj.type === 'frost')) return;
       if (spec?.burnDps) {
         enemy.burnTimer = Math.max(enemy.burnTimer, spec.burnDuration ?? 3000);
         enemy.burnDamage = spec.burnDps;
@@ -1037,7 +1079,7 @@ export class GameEngine {
       const target = this.state.enemies.find(e => e.id === proj.targetId);
       if (target && target.alive && !target.dying) {
         this.dealDamage(target, proj.damage, proj.type, tower, towerType);
-        if (proj.slowFactor && proj.slowDuration) {
+        if (target.type !== 'banshee' && proj.slowFactor && proj.slowDuration) {
           target.slowFactor = proj.slowFactor;
           target.slowTimer = proj.slowDuration;
           target.speed = target.baseSpeed * proj.slowFactor;
@@ -1098,6 +1140,7 @@ export class GameEngine {
       damage *= 1 - ARMOR_PHYSICAL_RESIST;
     }
 
+    if(enemy.isBoss)damage*=bossDamage(enemy,PHYSICAL_PROJECTILES.includes(projType));
     // Apply tower synergy bonus from the actual firing tower
     const synergyMult = this.getSynergyMultiplier(sourceTower, enemy);
     damage *= synergyMult;
@@ -1120,7 +1163,11 @@ export class GameEngine {
       this.state.bossHp = Math.max(0, enemy.hp);
     }
 
-    if (isCrit) {
+    if (enemy.isBoss && !isCrit) {
+      const recent=this.state.floatingTexts.find(t=>t.id===enemy.id && t.life>900);
+      if(recent) recent.text=String(Number(recent.text)-damage);
+      else this.state.floatingTexts.push({id:enemy.id,x:enemy.x+25,y:enemy.y-48,text:'-'+damage,color:'#ffd9af',opacity:1,vy:-45,life:1200,scale:1.12});
+    } else if (isCrit) {
       this.addFloatingText(enemy.x + (Math.random() - 0.5) * 20, enemy.y - 18, `CRIT -${damage}`, '#FFD740', 1.3);
     } else {
       this.addFloatingText(enemy.x + (Math.random() - 0.5) * 20, enemy.y - 15, `-${damage}`, '#FF6B6B');
@@ -1181,11 +1228,14 @@ export class GameEngine {
     for (const unit of this.state.alliedUnits) {
       if (!unit.alive) continue;
 
-      // Find nearest enemy
+      // Summons follow their source tower's targeting rules.
+      const source = this.state.towers.find(t => t.id === unit.towerId);
+      const canHitAir = source && TOWER_DEFINITIONS[source.type].isAirCapable;
       let nearestEnemy: Enemy | null = null;
       let nearestDist = unit.patrolRadius + 60;
       for (const enemy of this.state.enemies) {
         if (!enemy.alive || enemy.dying || enemy.reached) continue;
+        if (enemy.isTunneling || (enemy.isFlying && !canHitAir)) continue;
         const dx = enemy.x - unit.x;
         const dy = enemy.y - unit.y;
         const d = Math.sqrt(dx * dx + dy * dy);
@@ -1432,6 +1482,7 @@ export class GameEngine {
   // ============================================================
 
   canPlaceTower(col: number, row: number): boolean {
+    if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= GRID_COLS || row >= GRID_ROWS) return false;
     const key = `${col},${row}`;
     return !this.state.pathCells.has(key) && !this.state.towerCells.has(key);
   }
@@ -1603,6 +1654,7 @@ export class GameEngine {
   }
 
    toggleEndlessMode() {
+    if(this.state.trial)return;
     this.state.endlessMode = !this.state.endlessMode;
     this.notify();
   }

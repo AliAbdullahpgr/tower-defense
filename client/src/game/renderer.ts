@@ -1,3 +1,4 @@
+import {bosses,bossInfo,bossPhase} from "./bosses";
 // ============================================================
 // Fantasy Tower Defense — Canvas Renderer (Mega Expansion)
 // Design: Painterly Storybook Fantasy
@@ -2623,7 +2624,7 @@ function drawFloatingTexts(ctx: CanvasRenderingContext2D, texts: Array<{ x: numb
     ctx.save();
     ctx.globalAlpha = ft.opacity;
     const scale = ft.scale || 1;
-    ctx.font = `bold ${Math.round(13 * scale)}px 'Philosopher', serif`;
+    ctx.font = `bold ${Math.round(13 * scale)}px 'Nunito', serif`;
     ctx.fillStyle = ft.color;
     ctx.strokeStyle = 'rgba(0,0,0,0.6)';
     ctx.lineWidth = 2;
@@ -2669,47 +2670,35 @@ function drawAbilityEffects(ctx: CanvasRenderingContext2D, state: GameEngineStat
 // BOSS HP BAR
 // ============================================================
 
-const BOSS_NAMES: Record<string, string> = {
-  dragon: 'Ancient Dragon',
-  splitterBoss: 'Chaos Hydra',
-  darkKnight: 'Dark Knight Commander',
-  golem: 'Stone Colossus',
-  troll: 'Mountain Troll King',
-};
-
-function drawBossBar(ctx: CanvasRenderingContext2D, state: GameEngineState) {
-  if (!state.bossActive || state.bossMaxHp === 0) return;
-  const bossEnemy = state.enemies.find((e: Enemy) => e.isBoss && e.alive && !e.dying);
-  if (!bossEnemy) return;
-
-  const barW = 400;
-  const barH = 20;
-  const bx = (GRID_COLS * CELL_SIZE - barW) / 2;
-  const by = 8;
-
-  ctx.fillStyle = 'rgba(0,0,0,0.7)';
-  ctx.fillRect(bx - 4, by - 4, barW + 8, barH + 24);
-  ctx.strokeStyle = '#B71C1C';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(bx - 4, by - 4, barW + 8, barH + 24);
-
-  ctx.fillStyle = '#333';
-  ctx.fillRect(bx, by, barW, barH);
-  const pct = Math.max(0, bossEnemy.hp / bossEnemy.maxHp);
-  const barGrad = ctx.createLinearGradient(bx, by, bx + barW, by);
-  barGrad.addColorStop(0, '#F44336');
-  barGrad.addColorStop(0.5, '#FF5722');
-  barGrad.addColorStop(1, '#FF9800');
-  ctx.fillStyle = barGrad;
-  ctx.fillRect(bx, by, barW * pct, barH);
-
-  ctx.fillStyle = '#FFD700';
-  ctx.font = 'bold 11px serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(`👑 ${BOSS_NAMES[bossEnemy.type] || 'BOSS'} — ${Math.round(pct * 100)}%`, bx + barW / 2, by + barH + 14);
+let portraits: HTMLImageElement|undefined;
+export function drawBossBar(ctx:CanvasRenderingContext2D,state:GameEngineState){
+  const live=state.enemies.filter(e=>e.isBoss&&e.alive&&!e.dying);
+  const boss=live[0];
+  if(!boss)return;
+  const info=bossInfo(boss.type);
+  if(!info)return;
+  if(!portraits){portraits=new Image();portraits.src='/art/bosses.png'}
+  const i=bosses.indexOf(info);
+  ctx.save();
+  ctx.translate(283,6);
+  ctx.fillStyle='#091420ee';ctx.strokeStyle=info.accent;ctx.lineWidth=1.6;
+  ctx.beginPath();ctx.roundRect(0,0,514,62,9);ctx.fill();ctx.stroke();
+  if(portraits.naturalWidth){
+    const size=portraits.naturalWidth/5;
+    ctx.drawImage(portraits,(i%5)*size,Math.floor(i/5)*size,size,size,5,5,52,52);
+  }
+  ctx.textAlign='left';ctx.fillStyle='#fff6dc';ctx.font='bold 20px Georgia';
+  ctx.fillText(info.name+(live.length>1?'  +'+(live.length-1):''),67,24);
+  ctx.textAlign='right';ctx.fillStyle=info.accent;ctx.font='bold 16px sans-serif';
+  ctx.fillText(boss.frozen?'Frozen':bossPhase(boss),500,24);
+  const pct=Math.min(1,Math.max(0,boss.hp/boss.maxHp));
+  ctx.fillStyle='#323440';ctx.fillRect(67,33,360,17);
+  ctx.fillStyle=info.accent;ctx.fillRect(67,33,360*pct,17);
+  ctx.fillStyle='#10131d99';
+  for(let n=1;n<10;n++)ctx.fillRect(67+36*n,33,2,17);
+  ctx.fillStyle='#fff';ctx.fillText(Math.ceil(pct*100)+'%',500,48);ctx.restore();
 }
 
-// ============================================================
 // RANGE CIRCLE
 // ============================================================
 
@@ -2733,7 +2722,7 @@ function drawRangeCircle(ctx: CanvasRenderingContext2D, state: GameEngineState) 
 // WAVE ANNOUNCEMENT BANNER
 // ============================================================
 
-function drawWaveAnnouncement(ctx: CanvasRenderingContext2D, state: GameEngineState) {
+export function drawWaveAnnouncement(ctx: CanvasRenderingContext2D, state: GameEngineState) {
   const ann = state.waveAnnouncement;
   if (!ann || ann.timer <= 0) return;
 
@@ -2758,7 +2747,7 @@ function drawWaveAnnouncement(ctx: CanvasRenderingContext2D, state: GameEngineSt
   ctx.globalAlpha = alpha;
 
   // Dark banner background
-  const bannerY = canvasH * 0.35 + yOffset;
+  const bannerY = (state.bossActive ? 74 : 8) + yOffset;
   const bannerH = 60;
   const grad = ctx.createLinearGradient(0, bannerY, 0, bannerY + bannerH);
   grad.addColorStop(0, 'rgba(0,0,0,0)');
@@ -2790,7 +2779,7 @@ function drawWaveAnnouncement(ctx: CanvasRenderingContext2D, state: GameEngineSt
   ctx.translate(canvasW / 2, bannerY + bannerH / 2);
   ctx.scale(scale, scale);
 
-  ctx.font = `bold ${isBoss ? 28 : 24}px 'Uncial Antiqua', serif`;
+  ctx.font = `bold ${isBoss ? 28 : 24}px 'Bitter', serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 

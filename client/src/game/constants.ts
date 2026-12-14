@@ -275,7 +275,8 @@ export const TOWER_DEFINITIONS: Record<string, TowerDefinition> = {
   },
   archer_barracks: {
     type: 'archer_barracks',
-    name: 'Archer Tower',
+    name: 'Archer Barracks',
+    isAirCapable: true,
     cost: 150,
     damage: 0,
     range: 3.0,
@@ -724,7 +725,7 @@ export const ABILITY_DEFINITIONS: Record<string, Omit<ActiveAbility, 'currentCoo
   lightningStorm: {
     type: 'lightningStorm',
     name: 'Lightning Storm',
-    description: 'Strikes all enemies on screen for 80 damage',
+    description: 'Strikes all enemies for 80 damage plus 6 per wave',
     cooldown: 45000,
     duration: 0,
     cost: 0,

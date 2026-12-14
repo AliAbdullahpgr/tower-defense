@@ -1,28 +1,28 @@
 import type { CSSProperties } from "react";
 
 export const gameUiFonts = {
-  display: "'Uncial Antiqua', serif",
-  body: "'Philosopher', serif",
-  numbers: "'Cinzel', serif",
+  display: "'Bitter', serif",
+  body: "'Nunito', sans-serif",
+  numbers: "'Nunito', sans-serif",
 } as const;
 export const gameUiTheme = {
-  page: "#081014", // Deeper, slightly blueish dark stone theme
-  surface: "rgba(12, 22, 28, 0.95)",
-  surfaceStrong: "rgba(18, 30, 38, 0.98)",
+  page: "#0c1223", // Deeper, slightly blueish dark stone theme
+  surface: "rgba(17, 26, 48, 0.95)",
+  surfaceStrong: "rgba(32, 46, 73, 0.98)",
   surfaceSoft: "rgba(20, 32, 40, 0.7)",
-  surfaceTint: "rgba(124, 186, 204, 0.04)",
+  surfaceTint: "rgba(176, 156, 124, 0.04)",
   surfaceMuted: "rgba(28, 45, 54, 0.4)",
   border: "rgba(92, 137, 148, 0.2)",
-  borderStrong: "rgba(124, 186, 204, 0.35)",
-  accent: "#2cb1c4",
-  accentStrong: "#5cdceb",
-  accentSoft: "rgba(44, 177, 196, 0.15)",
+  borderStrong: "rgba(176, 156, 124, 0.35)",
+  accent: "#edbc70",
+  accentStrong: "#ffe4a0",
+  accentSoft: "rgba(237, 188, 112, 0.15)",
   cyan: "#138c9e",
   cyanSoft: "rgba(19, 140, 158, 0.1)",
-  text: "#c5e6e3",
-  textStrong: "#e8fdfa",
+  text: "#e8edf7",
+  textStrong: "#fff3dc",
   textBright: "#ffffff",
-  muted: "#739999",
+  muted: "#b5bfd2",
   mutedSoft: "#4a6b6b",
   success: "#38b056",
   successSoft: "rgba(56, 176, 86, 0.12)",
@@ -34,12 +34,12 @@ export const gameUiTheme = {
   infoSoft: "rgba(54, 118, 219, 0.12)",
   violet: "#9074d6",
   violetSoft: "rgba(144, 116, 214, 0.12)",
-  gold: "#e6ad1c",
+  gold: "#ffcf68",
   goldSoft: "rgba(230, 173, 28, 0.12)",
   shadow: "0 6px 16px rgba(0, 0, 0, 0.6)",
   shadowSoft: "0 3px 8px rgba(0, 0, 0, 0.4)",
-  glow: "0 0 16px rgba(44, 177, 196, 0.2)",
-  glowStrong: "0 0 24px rgba(44, 177, 196, 0.3)",
+  glow: "0 0 16px rgba(237, 188, 112, 0.2)",
+  glowStrong: "0 0 24px rgba(237, 188, 112, 0.3)",
   radius: 4,     // Sharp classic corners
   radiusLg: 6,   // Slightly larger classic corners
 } as const;
@@ -68,8 +68,8 @@ export function cardStyle(options?: {
   const color = options?.color || gameUiTheme.accent;
   return {
     background: options?.selected
-      ? `linear-gradient(180deg, ${color}15, rgba(12, 22, 28, 0.95))`
-      : "linear-gradient(180deg, rgba(24, 36, 44, 0.8), rgba(12, 22, 28, 0.95))",
+      ? `linear-gradient(180deg, ${color}15, rgba(17, 26, 48, 0.95))`
+      : "linear-gradient(180deg, rgba(24, 36, 44, 0.8), rgba(17, 26, 48, 0.95))",
     border: `2px solid ${options?.selected ? color : gameUiTheme.border}`,
     borderRadius: "4px",
     boxShadow: options?.selected
@@ -118,8 +118,8 @@ export function buttonStyle(
 ): CSSProperties {
   const map = {
     accent: {
-      color: gameUiTheme.textBright,
-      background: `linear-gradient(180deg, rgba(44, 177, 196, 0.6), rgba(19, 140, 158, 0.8))`,
+      color: "#39250d",
+      background: "var(--gilt)",
       border: `2px solid ${gameUiTheme.accentStrong}`,
       shadow: `inset 0 1px 0 rgba(255,255,255,0.2), ${gameUiTheme.glow}`,
     },

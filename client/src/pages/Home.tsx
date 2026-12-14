@@ -8,13 +8,15 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { GameEngine } from "../game/engine";
 import type { GameEngineState } from "../game/engine";
-import GameCanvas from "../components/GameCanvas";
+import GameCanvas, { type Placement } from "../components/GameCanvas";
 import GameHUD from "../components/GameHUD";
 import TowerShop from "../components/TowerShop";
 import MenuScreen from "../components/MenuScreen";
 import GameOverlay from "../components/GameOverlay";
 import SettingsPanel from "../components/SettingsPanel";
-import AchievementToast, { type ToastItem } from "../components/AchievementToast";
+import AchievementToast, {
+  type ToastItem,
+} from "../components/AchievementToast";
 import { checkAchievements } from "../game/achievements";
 import { Music, SFX } from "../game/audio";
 import { gameUiFonts, gameUiTheme } from "../lib/game-ui-theme";
@@ -26,6 +28,7 @@ export default function Home() {
   const [gameState, setGameState] = useState<GameEngineState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const placement = useRef<Placement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const initializedRef = useRef(false);
   const toastKeyRef = useRef(0);
@@ -36,7 +39,10 @@ export default function Home() {
 
     const onState = (state: GameEngineState) => {
       setGameState({ ...state });
-      if (state.gameState === "playing" || state.gameState === "victory") {
+      if (
+        !state.trial &&
+        (state.gameState === "playing" || state.gameState === "victory")
+      ) {
         const fresh = checkAchievements(state);
         if (fresh.length > 0) {
           const items = fresh.map(def => ({
@@ -75,9 +81,10 @@ export default function Home() {
   const handleStart = useCallback(
     (
       mapId?: import("../game/types").MapId,
-      difficulty?: import("../game/types").Difficulty
+      difficulty?: import("../game/types").Difficulty,
+      trial?: import("../game/bosses").BossType
     ) => {
-      engineRef.current?.startGame(mapId, difficulty);
+      engineRef.current?.startGame(mapId, difficulty, trial);
       if (!SFX.muted) Music.start();
     },
     []
@@ -86,7 +93,11 @@ export default function Home() {
   const handleRestart = useCallback(() => {
     // Restart on the same map and difficulty, not the defaults
     const current = engineRef.current?.getState();
-    engineRef.current?.startGame(current?.mapId, current?.difficulty);
+    engineRef.current?.startGame(
+      current?.mapId,
+      current?.difficulty,
+      current?.trial
+    );
   }, []);
 
   const handlePause = useCallback(() => {
@@ -119,28 +130,33 @@ export default function Home() {
 
   // All tower types in order for hotkey selection
   const TOWER_HOTKEYS: Array<[string, import("../game/types").TowerType]> = [
-    ['1', 'archer'],
-    ['2', 'mage'],
-    ['3', 'cannon'],
-    ['4', 'frost'],
-    ['5', 'lightning'],
-    ['6', 'poison'],
-    ['7', 'ballista'],
-    ['8', 'infantry'],
-    ['9', 'archer_barracks'],
-    ['0', 'pikeman_barracks'],
-    ['q', 'hero'],
-    ['w', 'paladin_shrine'],
-    ['e', 'beastmaster'],
-    ['r', 'necromancer'],
-    ['t', 'catapult'],
-    ['y', 'tesla'],
+    ["1", "archer"],
+    ["2", "mage"],
+    ["3", "cannon"],
+    ["4", "frost"],
+    ["5", "lightning"],
+    ["6", "poison"],
+    ["7", "ballista"],
+    ["8", "infantry"],
+    ["9", "archer_barracks"],
+    ["0", "pikeman_barracks"],
+    ["q", "hero"],
+    ["w", "paladin_shrine"],
+    ["e", "beastmaster"],
+    ["r", "necromancer"],
+    ["t", "catapult"],
+    ["y", "tesla"],
   ];
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       // Don't handle hotkeys when typing in inputs
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      )
+        return;
 
       if (e.key === "Escape") {
         if (showSettings) {
@@ -150,15 +166,18 @@ export default function Home() {
           engineRef.current?.selectTower(null);
         }
       }
+      if (e.key === " " && e.target instanceof HTMLButtonElement) return;
       if (e.key === " " || e.key === "p" || e.key === "P") {
         e.preventDefault();
         engineRef.current?.pauseGame();
       }
 
-      const towerType = TOWER_HOTKEYS.find(([key]) => key === e.key.toLowerCase())?.[1];
+      const towerType = TOWER_HOTKEYS.find(
+        ([key]) => key === e.key.toLowerCase()
+      )?.[1];
       if (towerType) {
         const currentState = engineRef.current?.getState();
-        if (currentState?.gameState === 'playing') {
+        if (currentState?.gameState === "playing") {
           if (currentState.selectedTowerType === towerType) {
             engineRef.current?.selectTowerType(null);
           } else {
@@ -175,7 +194,7 @@ export default function Home() {
     return (
       <div
         style={{
-          height: "100vh",
+          height: "100dvh",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -199,19 +218,16 @@ export default function Home() {
   const isMenu = gs === "menu";
 
   if (isMenu) {
-    return (
-      <MenuScreen
-        onStart={(mapId, difficulty) => handleStart(mapId, difficulty)}
-      />
-    );
+    return <MenuScreen onStart={handleStart} />;
   }
 
   // Full-screen game layout — fits exactly in viewport
   return (
     <div
+      className="battle"
       style={{
-        width: "100vw",
-        height: "100vh",
+        width: "100%",
+        height: "100dvh",
         overflow: "hidden",
         background: gameUiTheme.page,
         display: "flex",
@@ -230,6 +246,7 @@ export default function Home() {
 
       {/* Main game area — takes remaining height */}
       <div
+        className="battle-stage"
         style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}
       >
         {/* Canvas area */}
@@ -241,7 +258,11 @@ export default function Home() {
             overflow: "hidden",
           }}
         >
-          <GameCanvas engine={engineRef.current} state={gameState} />
+          <GameCanvas
+            placement={placement}
+            engine={engineRef.current}
+            state={gameState}
+          />
           {/* Overlay for victory/defeat/pause */}
           {gs !== "playing" && (
             <div style={{ position: "absolute", inset: 0, zIndex: 10 }}>
@@ -256,18 +277,17 @@ export default function Home() {
             </div>
           )}
         </div>
-
-        {/* Tower Shop sidebar */}
-        <TowerShop state={gameState} engine={engineRef.current} />
       </div>
-
+      <TowerShop
+        placement={placement}
+        state={gameState}
+        engine={engineRef.current}
+      />
       {/* Achievement unlock toasts */}
       <AchievementToast toasts={toasts} />
 
       {/* Settings Panel Overlay */}
-      {showSettings && (
-        <SettingsPanel onClose={handleCloseSettings} />
-      )}
+      {showSettings && <SettingsPanel onClose={handleCloseSettings} />}
     </div>
   );
 }

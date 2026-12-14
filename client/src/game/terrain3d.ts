@@ -1,0 +1,480 @@
+import * as THREE from "three";
+import type { GameEngineState } from "./engine";
+import { GRID_COLS as W, GRID_ROWS as H } from "./constants";
+
+// Meadow, deep grass, highlights, trail, bank, pine tips, sea.
+const themes = {
+  serpentine: [
+    "#80b54b",
+    "#306739",
+    "#c7dc68",
+    "#e7b879",
+    "#936443",
+    "#54ae45",
+    "#146989",
+  ],
+  crossroads: [
+    "#abb451",
+    "#59632b",
+    "#ffe174",
+    "#e1b98e",
+    "#8b6042",
+    "#f49a39",
+    "#206577",
+  ],
+  spiral: [
+    "#68a38c",
+    "#285654",
+    "#bfeab4",
+    "#cac3a9",
+    "#71665c",
+    "#62ccc3",
+    "#154e70",
+  ],
+  maze: [
+    "#c69351",
+    "#804031",
+    "#ffcd66",
+    "#edc68b",
+    "#994e32",
+    "#de5236",
+    "#46334a",
+  ],
+  gauntlet: [
+    "#a2cbd4",
+    "#416183",
+    "#f0ffff",
+    "#c0ac99",
+    "#635664",
+    "#e3faff",
+    "#224b78",
+  ],
+};
+
+export function terrain3d(s: GameEngineState): THREE.Group {
+  const group = new THREE.Group();
+  const [grass, shade, light, road, bank, crown, sea] = themes[s.mapId];
+  let seed = 311 + s.pathCells.size;
+  const rand = () =>
+    (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+  const jitter = () => rand() - 0.5;
+  const canvas = document.createElement("canvas");
+  const scale = 96;
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const c = canvas.getContext("2d")!;
+  c.scale(scale, scale);
+  function dab(
+    x: number,
+    z: number,
+    w: number,
+    h: number,
+    color: string,
+    angle = 0
+  ) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.ellipse(x, z, w, h, angle, 0, Math.PI * 2);
+    c.fill();
+  }
+  function halo(x: number, z: number, r: number, color: string) {
+    const gradient = c.createRadialGradient(x, z, 0, x, z, r);
+    gradient.addColorStop(0, color);
+    gradient.addColorStop(1, color.slice(0, 7) + "00");
+    c.fillStyle = gradient;
+    c.fillRect(x - r, z - r, r * 2, r * 2);
+  }
+  c.fillStyle = grass;
+  c.fillRect(0, 0, W, H);
+  for (let i = 0; i < 240; i++)
+    halo(
+      rand() * W,
+      rand() * H,
+      0.5 + rand() * 2,
+      (rand() < 0.46 ? shade : light) + "53"
+    );
+  for (let i = 0; i < 9500; i++) {
+    const x = rand() * W,
+      z = rand() * H;
+    const ink = rand() < 0.5 ? shade : light;
+    dab(x, z, 0.04 + rand() * 0.18, 0.02 + rand() * 0.06, ink + "21", jitter());
+    if (i % 3 === 0)
+      for (let k = -1; k <= 1; k++)
+        dab(
+          x + k * 0.033,
+          z + rand() * 0.04,
+          0.013,
+          0.025 + rand() * 0.04,
+          ink + "76",
+          k * 0.53
+        );
+  }
+  for (let x = 0; x <= W; x++)
+    for (let z = 0; z <= H; z++) {
+      if (x === 0 || x === W || z === 0 || z === H)
+        halo(x, z, 1.48, shade + "af");
+      for (const sign of [-1, 1]) {
+        c.fillStyle = "#274b392d";
+        c.fillRect(x, z, 0.018, 0.115 * sign);
+        c.fillRect(x, z, 0.115 * sign, 0.018);
+      }
+    }
+
+  // Paint the whole route in passes so crossings have no seams.
+  const points = s.waypoints.map(([x, z]) => [x + 0.5, z + 0.5]);
+  points[0][0] = 0;
+  points[points.length - 1][0] = W;
+  const path = new Path2D();
+  path.moveTo(...(points[0] as [number, number]));
+  for (let i = 1; i < points.length - 1; i++) {
+    const [x, z] = points[i];
+    const toward = (n: number): [number, number] => [
+      x + 0.39 * Math.sign(points[n][0] - x),
+      z + 0.39 * Math.sign(points[n][1] - z),
+    ];
+    path.lineTo(...toward(i - 1));
+    path.quadraticCurveTo(x, z, ...toward(i + 1));
+  }
+  path.lineTo(W, points[points.length - 1][1]);
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  function trail(width: number, color: string) {
+    c.lineWidth = width;
+    c.strokeStyle = color;
+    c.stroke(path);
+  }
+  trail(1.17, shade + "50");
+  trail(1.05, shade + "aa");
+  trail(0.98, bank);
+  trail(0.89, road);
+  trail(0.8, "#fff4c92a");
+  trail(0.62, "#fff3c927");
+  for (const cell of s.pathCells) {
+    const [col, row] = cell.split(",").map(Number);
+    for (let i = 0; i < 75; i++) {
+      const x = col + 0.5 + jitter() * 1.14,
+        z = row + 0.5 + jitter() * 1.14;
+      c.lineWidth = 0.82;
+      if (c.isPointInStroke(path, x * scale, z * scale)) {
+        dab(
+          x,
+          z,
+          0.012 + rand() * 0.071,
+          0.009 + rand() * 0.031,
+          rand() < 0.55 ? bank + "34" : "#fff4cc70",
+          jitter()
+        );
+      } else {
+        c.lineWidth = 1.09;
+        if (c.isPointInStroke(path, x * scale, z * scale))
+          dab(
+            x,
+            z,
+            0.02 + rand() * 0.05,
+            0.03,
+            rand() < 0.5 ? road : bank + "98",
+            jitter()
+          );
+      }
+    }
+  }
+
+  // Batch the scenery by primitive. The matrix and tint vary per instance.
+  const shapes = {
+    rock: new THREE.DodecahedronGeometry(1),
+    pine: new THREE.ConeGeometry(1, 1, 8),
+    pillar: new THREE.CylinderGeometry(0.88, 1, 1, 8),
+    jewel: new THREE.OctahedronGeometry(1),
+    ring: new THREE.TorusGeometry(1, 0.066, 6, 36).rotateX(-Math.PI / 2),
+    block: new THREE.BoxGeometry(),
+  };
+  type Shape = keyof typeof shapes;
+  const batches = new Map<
+    Shape,
+    { matrix: THREE.Matrix4; color: THREE.Color }[]
+  >();
+  const pose = new THREE.Object3D();
+  function put(
+    shape: Shape,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    color: string,
+    yaw = 0,
+    tone = 1
+  ) {
+    pose.position.set(x, y, z);
+    pose.scale.set(w, h, d);
+    pose.rotation.set(0, yaw, 0);
+    pose.updateMatrix();
+    if (!batches.has(shape)) batches.set(shape, []);
+    batches.get(shape)!.push({
+      matrix: pose.matrix.clone(),
+      color: new THREE.Color(color).multiplyScalar(tone),
+    });
+  }
+  put("block", W / 2, -0.65, H / 2, W, 1.26, H, "#514052");
+  put("block", W / 2, -0.1, H / 2, W + 0.01, 0.17, H + 0.01, shade);
+  put("block", W / 2, -1.23, H / 2, 80, 0.1, 80, sea);
+  // Offshore outcrops frame the island on ultrawide and portrait screens.
+  // A separate sequence preserves the level's existing terrain seed.
+  let seedOffshore = 437;
+  const offshore = () =>
+    (seedOffshore = (Math.imul(seedOffshore, 1664525) + 1013904223) >>> 0) /
+    4294967296;
+  for (const [x, z] of [
+    [-5, 1],
+    [-7, 8],
+    [-3.8, 11.6],
+    [22, 3.5],
+    [25, 7],
+    [22.6, 11],
+    [3, -3],
+    [14, -4],
+    [6, 15.7],
+    [16, 17.5],
+  ]) {
+    for (let j = 0; j < 11; j++) {
+      const dx = x + (offshore() - 0.5) * 3,
+        dz = z + (offshore() - 0.5) * 1.85;
+      const r = 0.28 + offshore() * 0.55;
+      put("rock", dx, -1.15, dz, r * 1.14, 0.055, r, "#68bbbe");
+      put("rock", dx, -1.19, dz, r, r * 0.93, r * 0.88, "#5c6774");
+      if (j % 3 === 0) {
+        put(
+          "rock",
+          dx,
+          -1.02 + r * 0.46,
+          dz,
+          r * 0.9,
+          r * 0.32,
+          r * 0.76,
+          grass
+        );
+        put("pine", dx, -0.65 + r * 0.8, dz, 0.35, 1.17, 0.35, shade);
+        put("pine", dx, -0.31 + r * 0.8, dz, 0.27, 0.92, 0.27, crown);
+      }
+    }
+  }
+  for (let i = 0; i < 1200; i++) {
+    const x = rand() * 30 - 6,
+      z = rand() * 22 - 5;
+    if (x > 0 && x < W && z > 0 && z < H) continue;
+    put(
+      "rock",
+      x,
+      -1.18,
+      z,
+      0.07 + rand() * 0.49,
+      0.017,
+      0.014 + rand() * 0.037,
+      rand() < 0.12 ? "#86dde0" : sea,
+      0,
+      0.9 + rand() * 0.75
+    );
+  }
+  function pine(x: number, z: number, h: number) {
+    put(
+      "pillar",
+      x,
+      h * 0.16 - 0.08,
+      z,
+      h * 0.083,
+      h * 0.48,
+      h * 0.083,
+      "#673f31"
+    );
+    const angle = rand() * 3;
+    const tone = 0.74 + rand() * 0.34;
+    for (let i = 0; i < 3; i++) {
+      const w = h * (0.32 - i * 0.052);
+      put(
+        "pine",
+        x,
+        h * (0.41 + 0.204 * i),
+        z,
+        w,
+        h * 0.47,
+        w,
+        i === 0 ? "#194b40" : i === 1 ? shade : crown,
+        angle + i * 0.3,
+        tone
+      );
+    }
+  }
+  for (let side = 0; side < 4; side++) {
+    const length = side < 2 ? W : H;
+    for (let t = 0.06; t < length; t += 0.34 + rand() * 0.25) {
+      const x = side < 2 ? t : side === 2 ? 0 : W;
+      const z = side < 2 ? side * H : t;
+      const gap =
+        side >= 2 &&
+        Math.abs(z - points[side === 2 ? 0 : points.length - 1][1]) < 0.91;
+      const radius = 0.39 + rand() * 0.19;
+      put(
+        "pillar",
+        x,
+        -0.79,
+        z,
+        radius,
+        1.16 + rand() * 0.27,
+        radius,
+        rand() < 0.5 ? "#645767" : "#77625b",
+        rand(),
+        0.74 + rand() * 0.45
+      );
+      put(
+        "rock",
+        x,
+        -1.16,
+        z,
+        radius + 0.17,
+        0.048,
+        radius + 0.17,
+        "#49b3be",
+        rand()
+      );
+      if (gap) continue;
+      put(
+        "rock",
+        x,
+        -0.12,
+        z,
+        radius,
+        0.2 + rand() * 0.13,
+        radius,
+        shade,
+        rand(),
+        1 + rand() * 0.45
+      );
+      if (rand() < 0.61)
+        pine(
+          x + (side === 2 ? -0.19 : side === 3 ? 0.19 : 0),
+          z + (side === 0 ? -0.23 : side === 1 ? 0.34 : 0),
+          (0.68 + rand() * 1.03) * (side === 1 ? 0.53 : 1)
+        );
+      else
+        put(
+          "rock",
+          x,
+          0.08,
+          z,
+          0.28,
+          0.14 + rand() * 0.25,
+          0.23,
+          "#999288",
+          rand()
+        );
+    }
+  }
+  for (let x = 1; x < W; x++)
+    for (let z = 1; z < H; z++) {
+      if (rand() < 0.51) continue;
+      const nearRoad = [0, -1].some(dx =>
+        [0, -1].some(dz => s.pathCells.has(`${x + dx},${z + dz}`))
+      );
+      if (nearRoad && rand() < 0.4) continue;
+      halo(x, z, 0.36, shade + "af");
+      const flowers = rand() < 0.47;
+      for (let i = 0; i < 5; i++) {
+        const px = x + jitter() * 0.32,
+          pz = z + jitter() * 0.28;
+        put(
+          "jewel",
+          px,
+          0.056,
+          pz,
+          0.045,
+          0.07 + rand() * 0.1,
+          0.055,
+          i % 2 ? shade : light,
+          rand()
+        );
+        if (flowers && i % 2)
+          put(
+            "rock",
+            px,
+            0.16,
+            pz,
+            0.053,
+            0.043,
+            0.053,
+            i === 1 ? "#fff2cc" : "#ffad3d"
+          );
+      }
+    }
+  for (const cell of s.powerSpots) {
+    const [x, z] = cell.split(",").map(n => Number(n) + 0.5);
+    halo(x, z, 0.71, "#3bffedcc");
+    put("pillar", x, 0.01, z, 0.43, 0.035, 0.43, "#216461");
+    put("ring", x, 0.045, z, 0.357, 0.357, 0.357, "#75fffb", 0, 1.65);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      put(
+        "jewel",
+        x + 0.38 * Math.cos(a),
+        0.06,
+        z + 0.38 * Math.sin(a),
+        0.067,
+        0.063,
+        0.067,
+        "#ffdd60"
+      );
+    }
+    put("jewel", x, 0.06, z, 0.145, 0.075, 0.235, "#fff5a2", 0, 1.75);
+  }
+  for (const end of [false, true]) {
+    const x = end ? W - 0.4 : 0.4,
+      z = points[end ? points.length - 1 : 0][1];
+    const glow = end ? "#54deff" : "#ff503d";
+    halo(x, z, 0.98, glow + "ee");
+    put("pillar", x, 0.012, z, 0.55, 0.05, 0.55, end ? "#1d496c" : "#622039");
+    put("ring", x, 0.057, z, 0.45, 0.45, 0.45, glow, 0, 1.8);
+    for (const sign of [-1, 1]) {
+      const pz = z + sign * 0.56;
+      put("pillar", x, 0.31, pz, 0.175, 0.66, 0.175, "#383147");
+      for (const y of [0.1, 0.62])
+        put("pillar", x, y, pz, 0.204, 0.092, 0.204, "#c59052");
+      put("jewel", x, 0.864, pz, 0.142, 0.258, 0.142, glow, 0, 1.65);
+      put(
+        "block",
+        x,
+        0.061,
+        z + 0.097 * sign,
+        0.31,
+        0.026,
+        0.084,
+        "#fff7d4",
+        sign * 0.63
+      );
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const surface = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ map: texture })
+  );
+  surface.position.set(W / 2, 0, H / 2);
+  surface.receiveShadow = true;
+  group.add(surface);
+  for (const [shape, items] of batches) {
+    const mesh = new THREE.InstancedMesh(
+      shapes[shape],
+      new THREE.MeshLambertMaterial({ flatShading: true }),
+      items.length
+    );
+    items.forEach(({ matrix, color }, i) => {
+      mesh.setMatrixAt(i, matrix);
+      mesh.setColorAt(i, color);
+    });
+    mesh.castShadow = shape !== "block" && shape !== "ring";
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}

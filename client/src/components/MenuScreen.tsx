@@ -1,3 +1,18 @@
+import {
+  Castle,
+  Crown,
+  Trophy,
+  Settings,
+  BookOpen,
+  Swords,
+  Map as MapIcon,
+  Check,
+  Shield,
+} from "lucide-react";
+import { createInitialState } from "../game/engine";
+import { createWorld } from "../game/world3d";
+import type { BossType } from "../game/bosses";
+import BossGallery from "./BossGallery";
 // ============================================================
 // Fantasy Tower Defense — Menu Screen (Full Overhaul)
 // Design: Painterly Storybook Fantasy
@@ -21,7 +36,7 @@ import { ACHIEVEMENTS, getUnlockedAchievements } from "../game/achievements";
 // ── Types ──────────────────────────────────────────────────
 
 interface MenuScreenProps {
-  onStart: (mapId: MapId, difficulty: Difficulty) => void;
+  onStart: (mapId: MapId, difficulty: Difficulty, trial?: BossType) => void;
 }
 
 interface HighScore {
@@ -33,7 +48,7 @@ interface HighScore {
   date: string;
 }
 
-type MenuTab = "play" | "leaderboard" | "settings" | "howtoplay";
+type MenuTab = "bosses" | "play" | "leaderboard" | "settings" | "howtoplay";
 
 // ── Helpers ────────────────────────────────────────────────
 
@@ -61,13 +76,14 @@ interface MenuParticle {
 }
 
 function createParticle(W: number, H: number): MenuParticle {
-  const type = Math.random() < 0.3 ? "sparkle" : Math.random() < 0.6 ? "ember" : "dust";
+  const type =
+    Math.random() < 0.3 ? "sparkle" : Math.random() < 0.6 ? "ember" : "dust";
   const colors =
     type === "ember"
       ? ["#ff6b35", "#ff8c42", "#ffa755", "#e85d26"]
       : type === "sparkle"
-        ? ["#4dd0e1", "#67e8f9", "#a7f3d0", "#86efac"]
-        : ["#2a6a6a55", "#4a8a8a44", "#1a5a5a33"];
+        ? ["#f4c675", "#ffd897", "#fff0cc", "#86efac"]
+        : ["#2a6a6a55", "#becbe144", "#1a5a5a33"];
   return {
     x: Math.random() * W,
     y: H + Math.random() * 40,
@@ -152,7 +168,7 @@ function drawBgCanvas(
     const imgX = (W - imgW) / 2;
     const imgY = (H - imgH) / 2;
     ctx.drawImage(bgImage, imgX, imgY, imgW, imgH);
-    ctx.fillStyle = "rgba(10,26,26,0.5)";
+    ctx.fillStyle = "rgba(12,19,36,0.5)";
     ctx.fillRect(0, 0, W, H);
     return;
   }
@@ -256,13 +272,24 @@ function drawBgCanvas(
   ctx.fill();
 
   // Castle silhouettes
-  const drawTower = (tx: number, ty: number, w: number, h: number, col: string) => {
+  const drawTower = (
+    tx: number,
+    ty: number,
+    w: number,
+    h: number,
+    col: string
+  ) => {
     ctx.fillStyle = col;
     ctx.fillRect(tx - w / 2, ty - h, w, h);
     const bw = w / 4;
     for (let i = 0; i < 4; i++) {
       if (i % 2 === 0)
-        ctx.fillRect(tx - w / 2 + i * bw, ty - h - bw * 0.8, bw * 0.85, bw * 0.8);
+        ctx.fillRect(
+          tx - w / 2 + i * bw,
+          ty - h - bw * 0.8,
+          bw * 0.85,
+          bw * 0.8
+        );
     }
     ctx.fillStyle = "rgba(255,200,50,0.25)";
     ctx.beginPath();
@@ -326,7 +353,13 @@ function MapPreview({ mapId, size = 96 }: { mapId: MapId; size?: number }) {
       ctx.fillStyle = "rgba(255,215,0,0.6)";
       for (const [c, r] of mapConfig.powerSpots) {
         ctx.beginPath();
-        ctx.arc(c * cellW + cellW / 2, r * cellH + cellH / 2, 2.5, 0, Math.PI * 2);
+        ctx.arc(
+          c * cellW + cellW / 2,
+          r * cellH + cellH / 2,
+          2.5,
+          0,
+          Math.PI * 2
+        );
         ctx.fill();
       }
     }
@@ -347,12 +380,24 @@ function MapPreview({ mapId, size = 96 }: { mapId: MapId; size?: number }) {
     // Entry / Exit
     ctx.fillStyle = "#4CAF50";
     ctx.beginPath();
-    ctx.arc(wp[0][0] * cellW + cellW / 2, wp[0][1] * cellH + cellH / 2, 3.5, 0, Math.PI * 2);
+    ctx.arc(
+      wp[0][0] * cellW + cellW / 2,
+      wp[0][1] * cellH + cellH / 2,
+      3.5,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
     ctx.fillStyle = "#EF5350";
     const last = wp[wp.length - 1];
     ctx.beginPath();
-    ctx.arc(last[0] * cellW + cellW / 2, last[1] * cellH + cellH / 2, 3.5, 0, Math.PI * 2);
+    ctx.arc(
+      last[0] * cellW + cellW / 2,
+      last[1] * cellH + cellH / 2,
+      3.5,
+      0,
+      Math.PI * 2
+    );
     ctx.fill();
   }, [mapId, size]);
 
@@ -372,23 +417,68 @@ function MapPreview({ mapId, size = 96 }: { mapId: MapId; size?: number }) {
 
 // ── Data ───────────────────────────────────────────────────
 
-const MAP_LABELS: Record<MapId, { name: string; desc: string; color: string }> = {
-  serpentine: { name: "Serpentine Valley", desc: "A winding path through ancient ruins", color: "#22c55e" },
-  crossroads: { name: "Crossroads", desc: "Enemies split across two paths", color: "#f59e0b" },
-  spiral: { name: "Spiral Depths", desc: "A tight spiral — no room for error", color: "#ef4444" },
-  maze: { name: "The Maze", desc: "A complex maze with many turns", color: "#a78bfa" },
-  gauntlet: { name: "Gauntlet Run", desc: "A long straight gauntlet", color: "#f87171" },
-};
+const MAP_LABELS: Record<MapId, { name: string; desc: string; color: string }> =
+  {
+    serpentine: {
+      name: "Serpentine Valley",
+      desc: "A winding path through ancient ruins",
+      color: "#22c55e",
+    },
+    crossroads: {
+      name: "Crossroads",
+      desc: "Enemies split across two paths",
+      color: "#f59e0b",
+    },
+    spiral: {
+      name: "Spiral Depths",
+      desc: "A tight spiral — no room for error",
+      color: "#ef4444",
+    },
+    maze: {
+      name: "The Maze",
+      desc: "A complex maze with many turns",
+      color: "#a78bfa",
+    },
+    gauntlet: {
+      name: "Gauntlet Run",
+      desc: "A long straight gauntlet",
+      color: "#f87171",
+    },
+  };
 
-const DIFFICULTY_LABELS: Record<Difficulty, { name: string; desc: string; color: string; icon: string }> = {
-  easy: { name: "Apprentice", desc: "More gold, fewer enemies", color: "#22c55e", icon: "I" },
-  normal: { name: "Knight", desc: "Balanced challenge", color: "#f59e0b", icon: "II" },
-  hard: { name: "Warlord", desc: "Brutal — for veterans only", color: "#ef4444", icon: "III" },
-  nightmare: { name: "Nightmare", desc: "Impossible — you will lose", color: "#dc2626", icon: "IV" },
+const DIFFICULTY_LABELS: Record<
+  Difficulty,
+  { name: string; desc: string; color: string; icon: string }
+> = {
+  easy: {
+    name: "Apprentice",
+    desc: "Extra gold and weaker enemies",
+    color: "#22c55e",
+    icon: "I",
+  },
+  normal: {
+    name: "Knight",
+    desc: "Balanced challenge",
+    color: "#f59e0b",
+    icon: "II",
+  },
+  hard: {
+    name: "Warlord",
+    desc: "Brutal — for veterans only",
+    color: "#ef4444",
+    icon: "III",
+  },
+  nightmare: {
+    name: "Nightmare",
+    desc: "Double enemy health and only 10 lives",
+    color: "#dc2626",
+    icon: "IV",
+  },
 };
 
 const TAB_CONFIG: { id: MenuTab; label: string; icon: string }[] = [
   { id: "play", label: "Play", icon: ">" },
+  { id: "bosses", label: "Bosses", icon: "♛" },
   { id: "leaderboard", label: "Hall of Fame", icon: "#" },
   { id: "settings", label: "Settings", icon: "*" },
   { id: "howtoplay", label: "How to Play", icon: "?" },
@@ -404,9 +494,9 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
   const animFrameRef = useRef<number>(0);
 
   const [selectedMap, setSelectedMap] = useState<MapId>("serpentine");
-  const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty>("normal");
+  const [selectedDifficulty, setSelectedDifficulty] =
+    useState<Difficulty>("normal");
   const [activeTab, setActiveTab] = useState<MenuTab>("play");
-  const [hoveredMap, setHoveredMap] = useState<MapId | null>(null);
 
   // Settings state
   const [sfxMuted, setSfxMuted] = useState(SFX.muted);
@@ -516,11 +606,19 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
   // ── Render ──────────────────────────────────────────────
 
   return (
-    <div style={{ position: "fixed", inset: 0, overflow: "hidden" }}>
+    <div
+      className="realm"
+      style={{ position: "fixed", inset: 0, overflow: "hidden" }}
+    >
       {/* Background canvas */}
       <canvas
         ref={bgRef}
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+        }}
       />
 
       {/* Particle canvas */}
@@ -541,7 +639,7 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
           position: "absolute",
           inset: 0,
           background:
-            "radial-gradient(ellipse at center, rgba(10,26,26,0.15) 0%, rgba(5,15,15,0.65) 100%)",
+            "radial-gradient(ellipse at center, rgba(12,19,36,0.15) 0%, rgba(5,15,15,0.65) 100%)",
           pointerEvents: "none",
         }}
       />
@@ -555,137 +653,29 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
           flexDirection: "column",
           alignItems: "center",
           height: "100%",
-          padding: "20px 20px 0",
+          padding: "0 12px 12px",
           overflow: "hidden",
         }}
       >
-        {/* ── Title ─────────────────────────────────── */}
-        <motion.div
-          initial={{ opacity: 0, y: -40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 1, ease: "easeOut" }}
-          style={{ textAlign: "center", marginBottom: "8px", flexShrink: 0 }}
-        >
-          <motion.div
-            animate={{
-              textShadow: [
-                "0 0 30px rgba(77,208,225,0.4), 0 2px 8px rgba(0,0,0,0.8)",
-                "0 0 50px rgba(77,208,225,0.7), 0 0 80px rgba(77,208,225,0.3), 0 2px 8px rgba(0,0,0,0.8)",
-                "0 0 30px rgba(77,208,225,0.4), 0 2px 8px rgba(0,0,0,0.8)",
-              ],
-            }}
-            transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-            style={{
-              fontFamily: "'Uncial Antiqua', serif",
-              fontSize: "clamp(32px, 5vw, 56px)",
-              color: "#4dd0e1",
-              letterSpacing: "3px",
-              lineHeight: 1.1,
-              position: "relative",
-            }}
-          >
-            {/* Shimmer overlay via CSS */}
-            <span
-              style={{
-                position: "relative",
-                display: "inline-block",
-                background:
-                  "linear-gradient(90deg, #4dd0e1 0%, #a7f3d0 25%, #67e8f9 50%, #a7f3d0 75%, #4dd0e1 100%)",
-                backgroundSize: "200% 100%",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                animation: "shimmer 4s linear infinite",
-              }}
-            >
-              Fantasy Tower Defense
-            </span>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.6, duration: 0.8 }}
-            style={{
-              fontFamily: "'Philosopher', serif",
-              fontSize: "clamp(10px, 1.4vw, 14px)",
-              color: "#67e8f9",
-              marginTop: "4px",
-              letterSpacing: "4px",
-              textTransform: "uppercase",
-              opacity: 0.8,
-            }}
-          >
-            Defend the Realm · Summon Heroes · Crush the Horde
-          </motion.div>
-        </motion.div>
-
-        {/* ── Tab Bar ───────────────────────────────── */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3, duration: 0.6 }}
-          style={{
-            display: "flex",
-            gap: "4px",
-            marginBottom: "12px",
-            background: "rgba(10,26,26,0.6)",
-            borderRadius: "10px",
-            padding: "4px",
-            border: "1px solid rgba(42,106,106,0.3)",
-            flexShrink: 0,
-          }}
-        >
-          {TAB_CONFIG.map((tab) => {
-            const isActive = activeTab === tab.id;
+        <div className="crest">
+          <Castle />
+          <h1>Fantasy Tower Defense</h1>
+        </div>
+        <nav className="realm-tabs">
+          {TAB_CONFIG.map(({ id, label }, i) => {
+            const Icon = [Swords, Crown, Trophy, Settings, BookOpen][i];
             return (
-              <motion.button
-                key={tab.id}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => setActiveTab(tab.id)}
-                style={{
-                  padding: "8px 20px",
-                  borderRadius: "8px",
-                  border: "none",
-                  background: isActive
-                    ? "linear-gradient(135deg, rgba(77,208,225,0.25), rgba(77,208,225,0.1))"
-                    : "transparent",
-                  color: isActive ? "#4dd0e1" : "#4a8a8a",
-                  fontFamily: "'Philosopher', serif",
-                  fontSize: "13px",
-                  fontWeight: isActive ? "bold" : "normal",
-                  cursor: "pointer",
-                  transition: "all 0.2s",
-                  letterSpacing: "0.5px",
-                  boxShadow: isActive
-                    ? "0 0 12px rgba(77,208,225,0.15), inset 0 1px 0 rgba(77,208,225,0.2)"
-                    : "none",
-                  position: "relative",
-                }}
+              <button
+                key={id}
+                aria-pressed={id === activeTab}
+                onClick={() => setActiveTab(id)}
               >
-                <span style={{ marginRight: "6px", opacity: 0.7 }}>
-                  {tab.icon}
-                </span>
-                {tab.label}
-                {isActive && (
-                  <motion.div
-                    layoutId="tab-indicator"
-                    style={{
-                      position: "absolute",
-                      bottom: 0,
-                      left: "20%",
-                      right: "20%",
-                      height: "2px",
-                      background: "#4dd0e1",
-                      borderRadius: "1px",
-                    }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                  />
-                )}
-              </motion.button>
+                <Icon size={17} />
+                {label}
+              </button>
             );
           })}
-        </motion.div>
+        </nav>
 
         {/* ── Tab Content ───────────────────────────── */}
         <div
@@ -708,9 +698,13 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
                 setSelectedMap={setSelectedMap}
                 selectedDifficulty={selectedDifficulty}
                 setSelectedDifficulty={setSelectedDifficulty}
-                hoveredMap={hoveredMap}
-                setHoveredMap={setHoveredMap}
                 onStart={() => onStart(selectedMap, selectedDifficulty)}
+              />
+            )}
+            {activeTab === "bosses" && (
+              <BossGallery
+                key="bosses"
+                onChallenge={type => onStart(selectedMap, "normal", type)}
               />
             )}
             {activeTab === "leaderboard" && (
@@ -728,58 +722,56 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
             {activeTab === "howtoplay" && <HowToPlayTab key="howtoplay" />}
           </AnimatePresence>
         </div>
-
-        {/* ── Footer ────────────────────────────────── */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1 }}
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            width: "100%",
-            maxWidth: "960px",
-            padding: "8px 4px",
-            flexShrink: 0,
-          }}
-        >
-          <span
-            style={{
-              color: "#2a5a5a",
-              fontSize: "10px",
-              fontFamily: "'Philosopher', serif",
-            }}
-          >
-            v1.0.0 · Built with Canvas & React
-          </span>
-          <span
-            style={{
-              color: "#2a5a5a",
-              fontSize: "10px",
-              fontFamily: "'Philosopher', serif",
-            }}
-          >
-            Fantasy Tower Defense
-          </span>
-        </motion.div>
       </div>
+    </div>
+  );
+}
 
-      {/* Global shimmer keyframes */}
-      <style>{`
-        @keyframes shimmer {
-          0% { background-position: 200% 0; }
-          100% { background-position: -200% 0; }
-        }
-        @keyframes pulse-glow {
-          0%, 100% { box-shadow: 0 0 20px rgba(77,208,225,0.2), 0 4px 16px rgba(0,0,0,0.5); }
-          50% { box-shadow: 0 0 40px rgba(77,208,225,0.4), 0 0 60px rgba(77,208,225,0.15), 0 4px 16px rgba(0,0,0,0.5); }
-        }
-        @keyframes float {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-4px); }
-        }
-      `}</style>
+function Battlefield({ mapId }: { mapId: MapId }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const world = useRef<ReturnType<typeof createWorld>>(null);
+  const [fallback, setFallback] = useState(false);
+  const terrain = useRef<ReturnType<typeof createInitialState> | null>(null);
+  useEffect(() => {
+    terrain.current = createInitialState(mapId);
+  }, [mapId]);
+  useEffect(() => {
+    const view = (world.current = createWorld(canvas.current!));
+    if (!view) {
+      setFallback(true);
+      return;
+    }
+    const layer = document.createElement("canvas");
+    layer.width = GRID_COLS * CELL_SIZE;
+    layer.height = GRID_ROWS * CELL_SIZE;
+    const ctx = layer.getContext("2d")!;
+    let prev = 0,
+      id = 0;
+    function tick(t: number) {
+      if (terrain.current && t - prev > 66) {
+        ctx.clearRect(0, 0, layer.width, layer.height);
+        view!.render(terrain.current, Math.min(t - prev, 100), ctx);
+        prev = t;
+      }
+      id = requestAnimationFrame(tick);
+    }
+    id = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(id);
+      view.dispose();
+      world.current = null;
+    };
+  }, []);
+  return (
+    <div className="map-visual">
+      {fallback ? (
+        <MapPreview mapId={mapId} size={280} />
+      ) : (
+        <canvas
+          aria-label={MAP_LABELS[mapId].name + " 3D preview"}
+          ref={canvas}
+        />
+      )}
     </div>
   );
 }
@@ -791,361 +783,80 @@ function PlayTab({
   setSelectedMap,
   selectedDifficulty,
   setSelectedDifficulty,
-  hoveredMap,
-  setHoveredMap,
   onStart,
 }: {
   selectedMap: MapId;
   setSelectedMap: (m: MapId) => void;
   selectedDifficulty: Difficulty;
   setSelectedDifficulty: (d: Difficulty) => void;
-  hoveredMap: MapId | null;
-  setHoveredMap: (m: MapId | null) => void;
   onStart: () => void;
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, x: -20 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 20 }}
-      transition={{ duration: 0.3 }}
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "16px",
-        width: "100%",
-        alignItems: "center",
-      }}
+      className="campaign"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
     >
-      {/* Map & Difficulty row */}
-      <div
-        style={{
-          display: "flex",
-          gap: "16px",
-          width: "100%",
-          justifyContent: "center",
-          flexWrap: "wrap",
-        }}
-      >
-        {/* ── Map Selection ─────────────────────────── */}
-        <div
-          style={{
-            background: "rgba(10,26,26,0.85)",
-            border: "1px solid rgba(42,106,106,0.5)",
-            borderRadius: "14px",
-            padding: "18px",
-            flex: "1 1 420px",
-            maxWidth: "560px",
-            backdropFilter: "blur(8px)",
-          }}
-        >
-          <div
-            style={{
-              fontFamily: "'Uncial Antiqua', serif",
-              color: "#4dd0e1",
-              fontSize: "15px",
-              textAlign: "center",
-              marginBottom: "14px",
-              letterSpacing: "1.5px",
-              textShadow: "0 0 10px rgba(77,208,225,0.3)",
-            }}
+      <section className="atlas">
+        <Battlefield mapId={selectedMap} />
+        <div className="caption">
+          <div>
+            <h2>{MAP_LABELS[selectedMap].name}</h2>
+            <p>{MAP_LABELS[selectedMap].desc}</p>
+          </div>
+          <span
+            aria-label={
+              "Map difficulty " + MAP_CONFIGS[selectedMap].difficulty + " of 5"
+            }
           >
-            Choose Your Battlefield
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {(Object.keys(MAP_LABELS) as MapId[]).map((mapId) => {
-              const info = MAP_LABELS[mapId];
-              const isSelected = selectedMap === mapId;
-              const isHovered = hoveredMap === mapId;
-              const difficulty = MAP_CONFIGS[mapId].difficulty;
-
-              return (
-                <motion.button
-                  key={mapId}
-                  whileHover={{ scale: 1.01 }}
-                  whileTap={{ scale: 0.99 }}
-                  onClick={() => setSelectedMap(mapId)}
-                  onMouseEnter={() => setHoveredMap(mapId)}
-                  onMouseLeave={() => setHoveredMap(null)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "14px",
-                    padding: "10px 14px",
-                    borderRadius: "10px",
-                    border: isSelected
-                      ? `2px solid ${info.color}`
-                      : "2px solid rgba(74,138,138,0.3)",
-                    background: isSelected
-                      ? `linear-gradient(135deg, ${info.color}18, ${info.color}08)`
-                      : isHovered
-                        ? "rgba(42,106,106,0.2)"
-                        : "rgba(10,40,40,0.5)",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    transition: "all 0.2s ease",
-                    boxShadow: isSelected
-                      ? `0 0 16px ${info.color}22, inset 0 1px 0 ${info.color}15`
-                      : "none",
-                    position: "relative",
-                    overflow: "hidden",
-                  }}
-                >
-                  {/* Selection glow */}
-                  {isSelected && (
-                    <div
-                      style={{
-                        position: "absolute",
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: "3px",
-                        background: info.color,
-                        borderRadius: "0 2px 2px 0",
-                        boxShadow: `0 0 8px ${info.color}`,
-                      }}
-                    />
-                  )}
-
-                  <MapPreview mapId={mapId} size={64} />
-
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontFamily: "'Philosopher', serif",
-                        fontWeight: "bold",
-                        fontSize: "13px",
-                        color: isSelected ? info.color : "#a7f3d0",
-                        transition: "color 0.2s",
-                      }}
-                    >
-                      {info.name}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "11px",
-                        color: "#4a8a8a",
-                        marginTop: "2px",
-                      }}
-                    >
-                      {info.desc}
-                    </div>
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "3px",
-                        marginTop: "4px",
-                      }}
-                    >
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <div
-                          key={i}
-                          style={{
-                            width: "8px",
-                            height: "8px",
-                            borderRadius: "50%",
-                            background:
-                              i < difficulty
-                                ? info.color
-                                : "rgba(42,106,106,0.3)",
-                            transition: "background 0.2s",
-                            boxShadow:
-                              i < difficulty
-                                ? `0 0 4px ${info.color}60`
-                                : "none",
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </motion.button>
-              );
-            })}
-          </div>
+            {[1, 2, 3, 4, 5].map(i => (
+              <i
+                key={i}
+                className={
+                  i <= MAP_CONFIGS[selectedMap].difficulty ? "lit" : ""
+                }
+              />
+            ))}
+          </span>
         </div>
-
-        {/* ── Difficulty Selection ──────────────────── */}
-        <div
-          style={{
-            background: "rgba(10,26,26,0.85)",
-            border: "1px solid rgba(42,106,106,0.5)",
-            borderRadius: "14px",
-            padding: "18px",
-            flex: "1 1 220px",
-            maxWidth: "280px",
-            backdropFilter: "blur(8px)",
-          }}
-        >
-          <div
-            style={{
-              fontFamily: "'Uncial Antiqua', serif",
-              color: "#4dd0e1",
-              fontSize: "15px",
-              textAlign: "center",
-              marginBottom: "14px",
-              letterSpacing: "1.5px",
-              textShadow: "0 0 10px rgba(77,208,225,0.3)",
-            }}
+      </section>
+      <section className="campaign-options">
+        <h3>
+          <MapIcon size={16} /> Battlefield
+        </h3>
+        {(Object.keys(MAP_LABELS) as MapId[]).map((id, i) => (
+          <button
+            className="map-option"
+            key={id}
+            onClick={() => setSelectedMap(id)}
+            aria-pressed={selectedMap === id}
           >
-            Difficulty
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {(Object.keys(DIFFICULTY_LABELS) as Difficulty[]).map((diff) => {
-              const info = DIFFICULTY_LABELS[diff];
-              const isSelected = selectedDifficulty === diff;
-
-              return (
-                <motion.button
-                  key={diff}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => setSelectedDifficulty(diff)}
-                  style={{
-                    padding: "12px 14px",
-                    borderRadius: "10px",
-                    border: isSelected
-                      ? `2px solid ${info.color}`
-                      : "2px solid rgba(74,138,138,0.3)",
-                    background: isSelected
-                      ? `linear-gradient(135deg, ${info.color}18, ${info.color}08)`
-                      : "rgba(10,40,40,0.5)",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    transition: "all 0.2s ease",
-                    boxShadow: isSelected
-                      ? `0 0 16px ${info.color}22`
-                      : "none",
-                    position: "relative",
-                    overflow: "hidden",
-                  }}
-                >
-                  {isSelected && (
-                    <div
-                      style={{
-                        position: "absolute",
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: "3px",
-                        background: info.color,
-                        borderRadius: "0 2px 2px 0",
-                        boxShadow: `0 0 8px ${info.color}`,
-                      }}
-                    />
-                  )}
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <span
-                      style={{
-                        fontFamily: "'Cinzel', serif",
-                        fontSize: "11px",
-                        color: isSelected ? info.color : "#4a8a8a",
-                        fontWeight: "bold",
-                        minWidth: "22px",
-                      }}
-                    >
-                      {info.icon}
-                    </span>
-                    <div>
-                      <div
-                        style={{
-                          fontFamily: "'Philosopher', serif",
-                          fontWeight: "bold",
-                          fontSize: "13px",
-                          color: isSelected ? info.color : "#a7f3d0",
-                          transition: "color 0.2s",
-                        }}
-                      >
-                        {info.name}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: "10px",
-                          color: "#4a8a8a",
-                          marginTop: "2px",
-                        }}
-                      >
-                        {info.desc}
-                      </div>
-                    </div>
-                  </div>
-                </motion.button>
-              );
-            })}
-          </div>
+            <span>0{i + 1}</span>
+            {MAP_LABELS[id].name}
+            {selectedMap === id && <Check size={16} />}
+          </button>
+        ))}
+        <h3>
+          <Shield size={16} /> Difficulty
+        </h3>
+        <div className="ranks">
+          {(Object.keys(DIFFICULTY_LABELS) as Difficulty[]).map(id => (
+            <button
+              key={id}
+              aria-pressed={id === selectedDifficulty}
+              onClick={() => setSelectedDifficulty(id)}
+            >
+              {DIFFICULTY_LABELS[id].name}
+            </button>
+          ))}
         </div>
-      </div>
-
-      {/* ── Start Button ────────────────────────────── */}
-      <motion.button
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
-        whileHover={{
-          scale: 1.05,
-          boxShadow:
-            "0 0 40px rgba(77,208,225,0.5), 0 0 80px rgba(77,208,225,0.2), 0 4px 20px rgba(0,0,0,0.6)",
-        }}
-        whileTap={{ scale: 0.97 }}
-        onClick={onStart}
-        style={{
-          padding: "16px 56px",
-          background: "linear-gradient(135deg, #0d5c5c, #0e7490, #0d5c5c)",
-          border: "2px solid #4dd0e1",
-          borderRadius: "12px",
-          color: "#a7f3d0",
-          fontFamily: "'Uncial Antiqua', serif",
-          fontSize: "20px",
-          letterSpacing: "2px",
-          cursor: "pointer",
-          animation: "pulse-glow 2.5s ease-in-out infinite",
-          transition: "all 0.2s",
-          position: "relative",
-          overflow: "hidden",
-        }}
-      >
-        {/* Shine sweep */}
-        <span
-          style={{
-            position: "absolute",
-            top: 0,
-            left: "-100%",
-            width: "60%",
-            height: "100%",
-            background:
-              "linear-gradient(90deg, transparent, rgba(255,255,255,0.08), transparent)",
-            animation: "shimmer 3s linear infinite",
-          }}
-        />
-        Begin the Battle
-      </motion.button>
-
-      {/* Selection summary */}
-      <div
-        style={{
-          display: "flex",
-          gap: "12px",
-          alignItems: "center",
-          fontSize: "11px",
-          color: "#4a8a8a",
-          fontFamily: "'Philosopher', serif",
-        }}
-      >
-        <span>
-          Map:{" "}
-          <span style={{ color: MAP_LABELS[selectedMap].color }}>
-            {MAP_LABELS[selectedMap].name}
-          </span>
-        </span>
-        <span style={{ color: "#2a5a5a" }}>|</span>
-        <span>
-          Difficulty:{" "}
-          <span style={{ color: DIFFICULTY_LABELS[selectedDifficulty].color }}>
-            {DIFFICULTY_LABELS[selectedDifficulty].name}
-          </span>
-        </span>
-      </div>
+        <p>{DIFFICULTY_LABELS[selectedDifficulty].desc}</p>
+        <button className="start" onClick={onStart}>
+          <Swords size={19} />
+          Begin the Battle
+        </button>
+      </section>
     </motion.div>
   );
 }
@@ -1163,8 +874,8 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
     >
       <div
         style={{
-          background: "rgba(10,26,26,0.85)",
-          border: "1px solid rgba(42,106,106,0.5)",
+          background: "rgba(12,19,36,0.85)",
+          border: "1px solid rgba(90,103,132,0.5)",
           borderRadius: "14px",
           padding: "24px",
           backdropFilter: "blur(8px)",
@@ -1172,12 +883,12 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
       >
         <div
           style={{
-            fontFamily: "'Uncial Antiqua', serif",
-            color: "#4dd0e1",
+            fontFamily: "'Bitter', serif",
+            color: "#f4c675",
             fontSize: "20px",
             textAlign: "center",
             marginBottom: "20px",
-            textShadow: "0 0 15px rgba(77,208,225,0.3)",
+            textShadow: "0 0 15px rgba(239,186,103,0.3)",
           }}
         >
           Hall of Fame
@@ -1186,11 +897,11 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
         {highScores.length === 0 ? (
           <div
             style={{
-              color: "#4a8a8a",
+              color: "#becbe1",
               fontSize: "14px",
               textAlign: "center",
               padding: "40px 20px",
-              fontFamily: "'Philosopher', serif",
+              fontFamily: "'Nunito', serif",
             }}
           >
             No heroes have been recorded yet.
@@ -1211,7 +922,7 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                 marginBottom: "4px",
                 fontSize: "10px",
                 color: "#2a6a6a",
-                fontFamily: "'Philosopher', serif",
+                fontFamily: "'Nunito', serif",
                 textTransform: "uppercase",
                 letterSpacing: "1px",
               }}
@@ -1223,7 +934,9 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
               <span style={{ textAlign: "right" }}>Date</span>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+            <div
+              style={{ display: "flex", flexDirection: "column", gap: "4px" }}
+            >
               {highScores.slice(0, 10).map((score, i) => {
                 const rankColors = ["#FFD700", "#C0C0C0", "#CD7F32"];
                 const isTop3 = i < 3;
@@ -1242,7 +955,7 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                       borderRadius: "8px",
                       background: isTop3
                         ? `linear-gradient(135deg, ${rankColors[i]}10, transparent)`
-                        : "rgba(42,106,106,0.1)",
+                        : "rgba(90,103,132,0.1)",
                       border: isTop3
                         ? `1px solid ${rankColors[i]}30`
                         : "1px solid transparent",
@@ -1251,9 +964,9 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                   >
                     <span
                       style={{
-                        color: isTop3 ? rankColors[i] : "#4a8a8a",
+                        color: isTop3 ? rankColors[i] : "#becbe1",
                         fontWeight: "bold",
-                        fontFamily: "'Cinzel', serif",
+                        fontFamily: "'Bitter', serif",
                         fontSize: isTop3 ? "14px" : "11px",
                       }}
                     >
@@ -1261,8 +974,8 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                     </span>
                     <span
                       style={{
-                        color: "#a7f3d0",
-                        fontFamily: "'Philosopher', serif",
+                        color: "#fff0cc",
+                        fontFamily: "'Nunito', serif",
                         fontWeight: isTop3 ? "bold" : "normal",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
@@ -1273,19 +986,19 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                     </span>
                     <span
                       style={{
-                        color: "#4dd0e1",
+                        color: "#f4c675",
                         fontWeight: "bold",
                         textAlign: "right",
-                        fontFamily: "'Cinzel', serif",
+                        fontFamily: "'Bitter', serif",
                       }}
                     >
                       {score.score.toLocaleString()}
                     </span>
                     <span
                       style={{
-                        color: "#67e8f9",
+                        color: "#ffd897",
                         textAlign: "right",
-                        fontFamily: "'Cinzel', serif",
+                        fontFamily: "'Bitter', serif",
                       }}
                     >
                       {score.wave}
@@ -1310,8 +1023,8 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
       {/* Achievements gallery */}
       <div
         style={{
-          background: "rgba(10,26,26,0.85)",
-          border: "1px solid rgba(42,106,106,0.5)",
+          background: "rgba(12,19,36,0.85)",
+          border: "1px solid rgba(90,103,132,0.5)",
           borderRadius: "14px",
           padding: "24px",
           backdropFilter: "blur(8px)",
@@ -1320,7 +1033,7 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
       >
         <div
           style={{
-            fontFamily: "'Uncial Antiqua', serif",
+            fontFamily: "'Bitter', serif",
             color: "#fbbf24",
             fontSize: "18px",
             textAlign: "center",
@@ -1343,11 +1056,11 @@ function AchievementsGrid() {
     <>
       <div
         style={{
-          color: "#4a8a8a",
+          color: "#becbe1",
           fontSize: "11px",
           textAlign: "center",
           marginBottom: "12px",
-          fontFamily: "'Philosopher', serif",
+          fontFamily: "'Nunito', serif",
         }}
       >
         {unlockedCount} / {ACHIEVEMENTS.length} unlocked
@@ -1372,11 +1085,11 @@ function AchievementsGrid() {
                 padding: "8px 10px",
                 borderRadius: "8px",
                 background: isUnlocked
-                  ? "linear-gradient(135deg, rgba(251,191,36,0.12), rgba(42,106,106,0.08))"
-                  : "rgba(42,106,106,0.08)",
+                  ? "linear-gradient(135deg, rgba(251,191,36,0.12), rgba(90,103,132,0.08))"
+                  : "rgba(90,103,132,0.08)",
                 border: isUnlocked
                   ? "1px solid rgba(251,191,36,0.35)"
-                  : "1px solid rgba(42,106,106,0.25)",
+                  : "1px solid rgba(90,103,132,0.25)",
                 opacity: isUnlocked ? 1 : 0.45,
                 filter: isUnlocked ? "none" : "grayscale(0.8)",
               }}
@@ -1385,10 +1098,10 @@ function AchievementsGrid() {
               <div style={{ minWidth: 0 }}>
                 <div
                   style={{
-                    color: isUnlocked ? "#fbbf24" : "#4a8a8a",
+                    color: isUnlocked ? "#fbbf24" : "#becbe1",
                     fontSize: "11px",
                     fontWeight: "bold",
-                    fontFamily: "'Philosopher', serif",
+                    fontFamily: "'Nunito', serif",
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -1398,7 +1111,7 @@ function AchievementsGrid() {
                 </div>
                 <div
                   style={{
-                    color: "#4a8a8a",
+                    color: "#becbe1",
                     fontSize: "9px",
                     lineHeight: 1.3,
                   }}
@@ -1437,8 +1150,8 @@ function SettingsTab({
     >
       <div
         style={{
-          background: "rgba(10,26,26,0.85)",
-          border: "1px solid rgba(42,106,106,0.5)",
+          background: "rgba(12,19,36,0.85)",
+          border: "1px solid rgba(90,103,132,0.5)",
           borderRadius: "14px",
           padding: "28px 32px",
           backdropFilter: "blur(8px)",
@@ -1446,12 +1159,12 @@ function SettingsTab({
       >
         <div
           style={{
-            fontFamily: "'Uncial Antiqua', serif",
-            color: "#4dd0e1",
+            fontFamily: "'Bitter', serif",
+            color: "#f4c675",
             fontSize: "20px",
             textAlign: "center",
             marginBottom: "24px",
-            textShadow: "0 0 15px rgba(77,208,225,0.3)",
+            textShadow: "0 0 15px rgba(239,186,103,0.3)",
           }}
         >
           Settings
@@ -1465,14 +1178,14 @@ function SettingsTab({
         >
           <div
             style={{
-              fontFamily: "'Philosopher', serif",
-              color: "#67e8f9",
+              fontFamily: "'Nunito', serif",
+              color: "#ffd897",
               fontSize: "12px",
               textTransform: "uppercase",
               letterSpacing: "2px",
               marginBottom: "16px",
               paddingBottom: "6px",
-              borderBottom: "1px solid rgba(42,106,106,0.3)",
+              borderBottom: "1px solid rgba(90,103,132,0.3)",
             }}
           >
             Audio
@@ -1489,9 +1202,9 @@ function SettingsTab({
           >
             <span
               style={{
-                color: "#a7f3d0",
+                color: "#fff0cc",
                 fontSize: "14px",
-                fontFamily: "'Philosopher', serif",
+                fontFamily: "'Nunito', serif",
               }}
             >
               Sound Effects
@@ -1503,9 +1216,7 @@ function SettingsTab({
               style={{
                 padding: "6px 18px",
                 borderRadius: "8px",
-                border: sfxMuted
-                  ? "1px solid #991b1b"
-                  : "1px solid #22c55e",
+                border: sfxMuted ? "1px solid #991b1b" : "1px solid #22c55e",
                 background: sfxMuted
                   ? "rgba(127,29,29,0.3)"
                   : "rgba(22,101,52,0.3)",
@@ -1513,7 +1224,7 @@ function SettingsTab({
                 fontSize: "12px",
                 fontWeight: "bold",
                 cursor: "pointer",
-                fontFamily: "'Philosopher', serif",
+                fontFamily: "'Nunito', serif",
                 transition: "all 0.2s",
               }}
             >
@@ -1533,18 +1244,18 @@ function SettingsTab({
             >
               <span
                 style={{
-                  color: "#a7f3d0",
+                  color: "#fff0cc",
                   fontSize: "14px",
-                  fontFamily: "'Philosopher', serif",
+                  fontFamily: "'Nunito', serif",
                 }}
               >
                 Music Volume
               </span>
               <span
                 style={{
-                  color: "#4dd0e1",
+                  color: "#f4c675",
                   fontSize: "13px",
-                  fontFamily: "'Cinzel', serif",
+                  fontFamily: "'Bitter', serif",
                   fontWeight: "bold",
                   minWidth: "36px",
                   textAlign: "right",
@@ -1558,12 +1269,10 @@ function SettingsTab({
               min={0}
               max={100}
               value={Math.round(musicVolume * 100)}
-              onChange={(e) =>
-                onMusicVolume(Number(e.target.value) / 100)
-              }
+              onChange={e => onMusicVolume(Number(e.target.value) / 100)}
               style={{
                 width: "100%",
-                accentColor: "#4dd0e1",
+                accentColor: "#f4c675",
                 cursor: "pointer",
                 height: "6px",
               }}
@@ -1575,14 +1284,14 @@ function SettingsTab({
         <div>
           <div
             style={{
-              fontFamily: "'Philosopher', serif",
-              color: "#67e8f9",
+              fontFamily: "'Nunito', serif",
+              color: "#ffd897",
               fontSize: "12px",
               textTransform: "uppercase",
               letterSpacing: "2px",
               marginBottom: "16px",
               paddingBottom: "6px",
-              borderBottom: "1px solid rgba(42,106,106,0.3)",
+              borderBottom: "1px solid rgba(90,103,132,0.3)",
             }}
           >
             Controls
@@ -1594,7 +1303,7 @@ function SettingsTab({
               flexDirection: "column",
               gap: "8px",
               fontSize: "12px",
-              fontFamily: "'Philosopher', serif",
+              fontFamily: "'Nunito', serif",
             }}
           >
             {[
@@ -1614,18 +1323,18 @@ function SettingsTab({
               >
                 <span
                   style={{
-                    color: "#4dd0e1",
-                    background: "rgba(77,208,225,0.1)",
+                    color: "#f4c675",
+                    background: "rgba(239,186,103,0.1)",
                     padding: "2px 8px",
                     borderRadius: "4px",
                     fontSize: "11px",
-                    fontFamily: "'Cinzel', serif",
-                    border: "1px solid rgba(77,208,225,0.2)",
+                    fontFamily: "'Bitter', serif",
+                    border: "1px solid rgba(239,186,103,0.2)",
                   }}
                 >
                   {key}
                 </span>
-                <span style={{ color: "#4a8a8a" }}>{desc}</span>
+                <span style={{ color: "#becbe1" }}>{desc}</span>
               </div>
             ))}
           </div>
@@ -1642,9 +1351,9 @@ function HowToPlayTab() {
     {
       title: "Getting Started",
       items: [
-        "Select a tower from the right panel or use hotkeys (1-0, Q-Y)",
-        "Click on grass tiles to place towers along the enemy path",
-        "Press the Start Wave button or wait for auto-start",
+        "Choose a tower in the bottom dock or use a shortcut (1–0, Q–Y)",
+        "Tap open ground to build, or drag a tower from the dock. Escape cancels placement.",
+        "Press Send Wave or wait for auto-start",
       ],
     },
     {
@@ -1686,8 +1395,8 @@ function HowToPlayTab() {
     >
       <div
         style={{
-          background: "rgba(10,26,26,0.85)",
-          border: "1px solid rgba(42,106,106,0.5)",
+          background: "rgba(12,19,36,0.85)",
+          border: "1px solid rgba(90,103,132,0.5)",
           borderRadius: "14px",
           padding: "24px",
           backdropFilter: "blur(8px)",
@@ -1695,12 +1404,12 @@ function HowToPlayTab() {
       >
         <div
           style={{
-            fontFamily: "'Uncial Antiqua', serif",
-            color: "#4dd0e1",
+            fontFamily: "'Bitter', serif",
+            color: "#f4c675",
             fontSize: "20px",
             textAlign: "center",
             marginBottom: "24px",
-            textShadow: "0 0 15px rgba(77,208,225,0.3)",
+            textShadow: "0 0 15px rgba(239,186,103,0.3)",
           }}
         >
           How to Play
@@ -1721,20 +1430,20 @@ function HowToPlayTab() {
               transition={{ delay: si * 0.1 }}
               style={{
                 background: "rgba(10,40,40,0.5)",
-                border: "1px solid rgba(42,106,106,0.3)",
+                border: "1px solid rgba(90,103,132,0.3)",
                 borderRadius: "10px",
                 padding: "16px",
               }}
             >
               <div
                 style={{
-                  fontFamily: "'Philosopher', serif",
+                  fontFamily: "'Nunito', serif",
                   fontWeight: "bold",
-                  color: "#67e8f9",
+                  color: "#ffd897",
                   fontSize: "13px",
                   marginBottom: "10px",
                   paddingBottom: "6px",
-                  borderBottom: "1px solid rgba(42,106,106,0.25)",
+                  borderBottom: "1px solid rgba(90,103,132,0.25)",
                 }}
               >
                 {section.title}
@@ -1753,14 +1462,14 @@ function HowToPlayTab() {
                       display: "flex",
                       gap: "8px",
                       fontSize: "11px",
-                      color: "#a7f3d0",
+                      color: "#fff0cc",
                       lineHeight: 1.5,
-                      fontFamily: "'Philosopher', serif",
+                      fontFamily: "'Nunito', serif",
                     }}
                   >
                     <span
                       style={{
-                        color: "#4dd0e1",
+                        color: "#f4c675",
                         flexShrink: 0,
                         marginTop: "1px",
                       }}

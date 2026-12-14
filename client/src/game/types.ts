@@ -36,6 +36,8 @@ export interface Cell {
 }
 
 export interface Enemy {
+  bossTime?: number;
+  molted?: boolean;
   id: string;
   type: EnemyType;
   x: number;

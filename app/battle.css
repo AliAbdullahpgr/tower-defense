@@ -1,0 +1,1082 @@
+@font-face {
+  font-family: Nunito;
+  src: url(/fonts/nunito.woff2) format("woff2");
+  font-weight: 200 1000;
+  font-display: swap;
+}
+@font-face {
+  font-family: Bitter;
+  src: url(/fonts/bitter.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  --brass: #edbc70;
+  --silk: #fff3dc;
+  --dim: #b5bfd2;
+  --line: #45516b;
+  --iron: #18233b;
+  --night: #0c1223;
+  --gilt: linear-gradient(#ffe4a0, #e8aa4c);
+}
+body,
+.battle,
+.realm {
+  font-family: Nunito, Arial, sans-serif;
+  color: var(--silk);
+}
+.battle {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  isolation: isolate;
+  position: relative;
+}
+.battle:before {
+  content: "";
+  position: absolute;
+  inset: -30px;
+  z-index: -1;
+  background:
+    linear-gradient(#10172bd9, #0e1726b8),
+    url("/pixellab-a-homepage-image-for-a-tower-d-1773399701424.png")
+      center/cover;
+  filter: blur(14px);
+}
+.battle button,
+.realm button {
+  cursor: pointer;
+  transition:
+    filter 0.15s,
+    background 0.15s,
+    transform 0.15s;
+}
+.battle button:disabled {
+  cursor: not-allowed;
+}
+.battle button:focus-visible,
+.realm button:focus-visible {
+  outline: 3px solid #fff4b6;
+  outline-offset: 2px;
+}
+.battle button:not(:disabled):hover {
+  filter: brightness(1.2);
+}
+.war-header,
+.arsenal {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #202e49, #111a30);
+  box-shadow: 0 0 22px #02091c91;
+}
+.war-header {
+  gap: clamp(12px, 3vw, 54px);
+  min-height: 68px;
+  padding: 7px 2vw;
+  border-bottom: 2px solid #b48d55;
+}
+.resources,
+.resources span,
+.controls,
+.speeds,
+.controls button,
+.waves strong,
+.launch,
+.deck b,
+.arsenal nav,
+.arsenal button,
+.build-hint,
+.powers > div,
+.inspector {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.resources {
+  gap: clamp(12px, 1.5vw, 24px);
+  font:
+    800 18px Bitter,
+    serif;
+}
+.resources svg,
+.controls svg,
+.launch svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2.5;
+}
+.money,
+.score svg,
+.deck b {
+  color: #ffcf68;
+}
+.kills svg {
+  color: #bbc7dc;
+}
+.waves {
+  flex: 1;
+  max-width: 365px;
+  text-align: center;
+  min-width: 0;
+}
+.waves strong,
+.powers strong {
+  font:
+    800 15px Bitter,
+    serif;
+  letter-spacing: 0.03em;
+}
+.waves svg {
+  color: var(--brass);
+}
+.waves span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 12px;
+}
+.track {
+  background: #060d1d;
+  height: 5px;
+  border-radius: 8px;
+  margin: 5px 0;
+  overflow: hidden;
+}
+.track i {
+  display: block;
+  background: var(--gilt);
+  height: 100%;
+  border-radius: 8px;
+}
+.controls button,
+.speeds,
+.inspector button,
+.inspector select {
+  border-radius: 9px;
+  background: #24334f;
+  border: 1px solid var(--line);
+  height: 36px;
+  padding: 0 10px;
+  box-shadow: 0 2px 0 #080e1d;
+}
+.speeds {
+  gap: 0;
+  background: #0e162b;
+  padding: 2px;
+}
+.speeds button {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  height: 30px;
+  font-size: 14px;
+  padding: 0 9px;
+  border-radius: 6px;
+}
+.controls button[aria-pressed="true"],
+.inspector .upgrade,
+.launch,
+.realm .start {
+  background: var(--gilt);
+  border-color: #ffe6a0;
+  color: #39250d;
+  text-shadow: 0 1px #fff5c885;
+}
+.launch {
+  border: 1px solid #ffe6a0;
+  border-radius: 10px;
+  height: 42px;
+  padding: 0 15px;
+  box-shadow:
+    0 3px #895123,
+    0 6px 12px #0004;
+  white-space: nowrap;
+  font-weight: 1000;
+  font-size: 15px;
+}
+.launch small {
+  font-size: 12px;
+  border-left: 1px solid #8e551d70;
+  padding-left: 6px;
+}
+.arsenal {
+  gap: clamp(12px, 2vw, 32px);
+  padding: 7px 14px max(10px, env(safe-area-inset-bottom));
+  border-top: 2px solid #c59959;
+  background: linear-gradient(#1e2b44, #0b1226);
+  user-select: none;
+}
+.blueprints,
+.inspector {
+  width: min(70vw, 790px);
+  min-width: 0;
+}
+.arsenal nav {
+  gap: 6px;
+  margin: 0 auto 7px;
+}
+.arsenal nav button,
+.powers strong {
+  color: var(--dim);
+  height: 30px;
+  font-size: 13px;
+  padding: 0 13px;
+}
+.arsenal nav button {
+  border-radius: 7px;
+}
+.arsenal nav button[aria-pressed="true"] {
+  background: #f9bc5521;
+  color: #ffd98c;
+  box-shadow: inset 0 -2px #f0ba68;
+}
+.deck {
+  display: flex;
+  gap: clamp(4px, 0.7vw, 10px);
+  justify-content: center;
+}
+.deck button,
+.powers button {
+  position: relative;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.18;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 900;
+}
+.deck button {
+  touch-action: none;
+  flex: 0 1 105px;
+  min-width: 0;
+  padding: 6px 0;
+  background: radial-gradient(ellipse at top, #425475, #1d2a45 75%);
+  box-shadow:
+    inset 0 1px #ffffff1c,
+    0 3px #070c1a;
+  border: 1px solid #556582;
+}
+.deck button:disabled,
+.inspector button:disabled {
+  filter: grayscale(0.8);
+  opacity: 0.52;
+}
+.deck button[aria-pressed="true"],
+.deck button:hover:not(:disabled) {
+  background: radial-gradient(ellipse at top, #8b6632, #332743);
+  border-color: #ffce79;
+  box-shadow:
+    inset 0 0 0 1px #ecac57,
+    0 0 13px #ffaf333a;
+  transform: translateY(-3px);
+}
+.deck kbd {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  font: 900 10px Nunito;
+  color: #d8e4fa;
+  background: #0a1228c9;
+  border-radius: 4px;
+  min-width: 15px;
+  z-index: 1;
+}
+.tower-art {
+  display: block;
+  aspect-ratio: 1;
+  width: min(6.1vw, 68px, 8dvh);
+  background-image: url(/art/tower-icons.png);
+  background-size: 400% 400%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 3px 3px #0007);
+  pointer-events: none;
+}
+.drag-sprite {
+  position: fixed;
+  z-index: 50;
+  width: 62px;
+  transform: translate(-50%, -102%);
+  opacity: 0.9;
+}
+.drag-sprite[hidden] {
+  display: none;
+}
+.deck b {
+  gap: 3px;
+  font-size: 13px;
+}
+.build-hint {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: #ffe2a2;
+  background: #0c152bf2;
+  border: 1px solid #ac874b;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+  max-width: 95vw;
+  overflow: auto;
+}
+.powers {
+  border-left: 1px solid var(--line);
+  padding-left: clamp(10px, 2vw, 28px);
+}
+.powers strong {
+  display: grid;
+  place-items: center;
+  color: #ffe2a2;
+  margin-bottom: 7px;
+}
+.powers button {
+  width: clamp(50px, 6vw, 78px);
+  --t: #bc9dff;
+}
+.powers .freezeWave {
+  --t: #76e7ff;
+}
+.powers .goldRush {
+  --t: #ffd666;
+}
+.powers button > span {
+  width: clamp(38px, 4vw, 54px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--t);
+  color: var(--t);
+  background: radial-gradient(
+    circle at 50% 30%,
+    color-mix(in srgb, var(--t) 40%, #10203b),
+    #151832 80%
+  );
+  box-shadow:
+    inset 0 0 0 3px #0b1329,
+    0 0 12px color-mix(in srgb, var(--t) 22%, transparent);
+  margin-bottom: 3px;
+}
+.powers button:disabled > span {
+  filter: grayscale(0.65);
+  opacity: 0.65;
+}
+.powers .track {
+  width: 80%;
+  height: 4px;
+  margin: 3px 0;
+}
+.powers .track i {
+  background: var(--t);
+}
+.powers small {
+  color: var(--t);
+  font-size: 11px;
+}
+.inspector {
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+}
+.inspector small {
+  display: block;
+  color: #bdcde0;
+}
+.inspector select {
+  text-transform: capitalize;
+}
+.inspector button {
+  font-size: 13px;
+}
+@media (max-width: 1060px) {
+  .kills,
+  .resources .score {
+    display: none;
+  }
+  .war-header {
+    gap: 12px;
+  }
+  .controls button {
+    padding: 0 8px;
+  }
+  .launch {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 820px) {
+  .war-header {
+    min-height: 56px;
+    padding: 5px 8px;
+    gap: 8px;
+  }
+  .controls,
+  .resources {
+    gap: 6px;
+  }
+  .resources {
+    font-size: 15px;
+  }
+  .controls button {
+    padding: 0 6px;
+  }
+  .launch {
+    font-size: 13px;
+  }
+  .launch svg,
+  .deck kbd {
+    display: none;
+  }
+  .arsenal {
+    padding-inline: 7px;
+    gap: 8px;
+  }
+  .blueprints,
+  .inspector {
+    flex: 1;
+  }
+  .deck button,
+  .deck b,
+  .powers button {
+    font-size: 11px;
+  }
+  .powers {
+    padding-left: 6px;
+  }
+  .powers button {
+    width: 46px;
+  }
+  .arsenal nav button {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  .war-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+    padding: 10px 12px;
+  }
+  .resources {
+    justify-content: flex-start;
+    gap: 16px;
+  }
+  .controls {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .waves {
+    grid-row: 2;
+    grid-column: 1;
+    width: 100%;
+    max-width: none;
+  }
+  .waves strong {
+    font-size: 13px;
+  }
+  .waves span {
+    font-size: 11px;
+  }
+  .launch {
+    grid-row: 2;
+    grid-column: 2;
+    height: 36px;
+  }
+  .arsenal {
+    flex-direction: column-reverse;
+    gap: 8px;
+  }
+  .blueprints,
+  .inspector {
+    width: 100%;
+    flex: none;
+  }
+  .powers {
+    border: 0;
+    padding: 0;
+  }
+  .powers strong {
+    display: none;
+  }
+  .powers button {
+    width: 30vw;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 5px;
+    text-align: left;
+  }
+  .powers button > span {
+    grid-row: 1/4;
+    width: 36px;
+    margin: 0;
+  }
+  .powers .track {
+    width: 100%;
+  }
+  .powers small {
+    font-size: 10px;
+  }
+  .deck {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+  .deck button {
+    font-size: 11px;
+    padding: 3px 0;
+    gap: 0;
+  }
+  .tower-art {
+    width: min(12vw, 5.5dvh);
+  }
+  .deck b {
+    font-size: 11px;
+  }
+  .arsenal nav {
+    gap: 2px;
+  }
+  .arsenal nav button {
+    font-size: 11px;
+    padding: 0 5px;
+    gap: 3px;
+  }
+  .deck button {
+    min-height: 66px;
+  }
+  .inspector {
+    min-height: 120px;
+  }
+  .build-hint {
+    font-size: 12px;
+  }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .war-header {
+    min-height: 41px;
+    padding: 3px 8px;
+    gap: 8px;
+  }
+  .resources {
+    font-size: 13px;
+  }
+  .waves span,
+  .powers strong,
+  .deck kbd,
+  .launch svg,
+  .deck button > span:nth-child(3) {
+    display: none;
+  }
+  .launch,
+  .controls button,
+  .speeds {
+    height: 30px;
+    font-size: 12px;
+    padding: 0 5px;
+  }
+  .war-header svg {
+    width: 15px;
+  }
+  .waves strong {
+    font-size: 12px;
+  }
+  .arsenal {
+    padding: 3px 6px 5px;
+  }
+  .arsenal nav {
+    margin-bottom: 3px;
+  }
+  .arsenal nav button {
+    height: 22px;
+    font-size: 11px;
+  }
+  .deck button {
+    padding: 2px 0;
+  }
+  .tower-art {
+    width: 32px;
+  }
+  .powers button > span {
+    width: 32px;
+  }
+  .powers button {
+    width: 40px;
+  }
+  .inspector {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .inspector button,
+  .inspector select {
+    height: 28px;
+    font-size: 11px;
+  }
+}
+.realm {
+  background: #101932;
+  font-weight: 700;
+}
+.realm > canvas {
+  opacity: 0.63;
+}
+.crest,
+.realm-tabs,
+.realm-tabs button,
+.campaign h3,
+.campaign .start,
+.map-option,
+.caption,
+.caption span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.crest {
+  margin: clamp(12px, 4dvh, 48px) auto clamp(12px, 2dvh, 24px);
+  color: var(--brass);
+  text-shadow: 0 4px 15px #020718;
+}
+.crest h1 {
+  font:
+    900 clamp(23px, 4vw, 48px) Bitter,
+    serif;
+  color: var(--silk);
+  letter-spacing: -1px;
+}
+.crest svg {
+  height: 1.1em;
+  width: 1.1em;
+  font-size: clamp(22px, 4vw, 44px);
+  filter: drop-shadow(0 3px 5px #101627);
+}
+.realm-tabs {
+  margin: 0 auto clamp(13px, 3vh, 32px);
+  padding: 5px;
+  gap: 3px;
+  border-radius: 13px;
+  background: #0e1629ea;
+  max-width: 100%;
+  border: 1px solid #65738c85;
+  flex-shrink: 0;
+}
+.realm-tabs button {
+  font-size: 14px;
+  font-weight: 900;
+  border-radius: 9px;
+  color: var(--dim);
+  padding: 10px clamp(12px, 2vw, 23px);
+  justify-content: center;
+}
+.realm-tabs button[aria-pressed="true"] {
+  background: var(--gilt);
+  color: #39250d;
+}
+.campaign {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(278px, 1fr);
+  gap: 16px;
+  width: 100%;
+  align-items: center;
+  margin: auto 0;
+  padding: 4px 3px max(8px, 5vh);
+}
+.atlas,
+.campaign-options {
+  border-radius: 18px;
+  background: linear-gradient(#1f2c47, #101a30);
+  border: 1px solid #69748a;
+  box-shadow:
+    inset 0 1px #ffffff1a,
+    0 8px 25px #04091569;
+  overflow: hidden;
+}
+.map-visual {
+  display: grid;
+  place-items: center;
+  background: #0b1426;
+  aspect-ratio: 3/2;
+}
+.map-visual canvas {
+  display: block;
+  width: 100%;
+  max-height: 100%;
+}
+.caption {
+  padding: 17px 20px;
+  justify-content: space-between;
+  border-top: 2px solid #d5a75d;
+}
+.caption h2 {
+  font:
+    800 clamp(18px, 2vw, 26px) Bitter,
+    serif;
+}
+.caption p,
+.campaign-options p {
+  color: var(--dim);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.caption i {
+  width: 9px;
+  height: 9px;
+  background: #46506a;
+  transform: rotate(45deg);
+}
+.caption i.lit {
+  background: var(--brass);
+}
+.campaign-options {
+  padding: 18px;
+}
+.campaign h3 {
+  color: var(--brass);
+  font-size: 12px;
+  font-weight: 1000;
+  letter-spacing: 1.7px;
+  text-transform: uppercase;
+  margin: 14px 0 9px;
+}
+.campaign h3:first-child {
+  margin-top: 0;
+}
+.campaign-options button {
+  border: 1px solid #46536e;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 800;
+  background: #10192e9e;
+}
+.campaign-options button:hover,
+.realm-tabs button:hover:not([aria-pressed="true"]) {
+  background: #354360;
+}
+.campaign-options button[aria-pressed="true"] {
+  color: #ffe2a5;
+  border-color: var(--brass);
+  background: #ecb5611c;
+}
+.map-option {
+  width: 100%;
+  padding: 8px 12px;
+  margin-bottom: 5px;
+}
+.map-option span {
+  font-size: 11px;
+  color: #98a6bf;
+}
+.map-option svg {
+  margin-left: auto;
+}
+.ranks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ranks button {
+  padding: 7px 3px;
+}
+.campaign-options .start {
+  background: var(--gilt);
+  width: 100%;
+  justify-content: center;
+  height: 46px;
+  border-color: #ffd78a;
+  margin: 16px 0 2px;
+  font:
+    900 17px Bitter,
+    serif;
+  box-shadow: 0 3px #945828;
+}
+.campaign-options .start:hover {
+  background: linear-gradient(#ffefbc, #efbc65);
+}
+@media (max-width: 720px) {
+  .crest {
+    margin: 14px auto;
+  }
+  .realm-tabs {
+    padding: 3px;
+    gap: 0;
+    width: 100%;
+    max-width: 500px;
+  }
+  .realm-tabs button {
+    font-size: 11px;
+    flex: 1 1 auto;
+    padding: 6px 3px;
+    gap: 3px;
+    flex-direction: column;
+    white-space: nowrap;
+  }
+  .campaign {
+    grid-template-columns: 1fr;
+    max-width: 490px;
+    gap: 10px;
+    padding-top: 0;
+  }
+  .campaign-options {
+    padding: 12px;
+  }
+  .map-option {
+    display: inline-flex;
+    justify-content: center;
+    width: auto;
+    padding: 6px 8px;
+    margin: 0 4px 5px 0;
+  }
+  .map-option span,
+  .map-option svg {
+    display: none;
+  }
+  .ranks {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .campaign-options button {
+    font-size: 12px;
+  }
+  .caption {
+    padding: 10px 14px;
+  }
+  .caption i {
+    width: 6px;
+    height: 6px;
+  }
+  .caption span {
+    gap: 6px;
+  }
+  .campaign h3 {
+    margin: 7px 0;
+  }
+  .campaign-options .start {
+    margin-top: 10px;
+  }
+}
+@media (max-height: 650px) and (min-width: 721px) {
+  .crest {
+    margin: 6px auto;
+  }
+  .crest h1 {
+    font-size: 24px;
+  }
+  .realm-tabs {
+    margin-bottom: 6px;
+  }
+  .realm-tabs button {
+    padding: 5px 12px;
+  }
+  .campaign {
+    padding: 0 2px 8px;
+    grid-template-columns: 1.45fr 1fr;
+  }
+  .map-option {
+    padding: 5px 8px;
+  }
+  .campaign-options {
+    padding: 10px;
+  }
+}
+.battle .kills {
+  display: none;
+}
+@media (min-width: 1080px) {
+  .battle .kills {
+    display: flex;
+  }
+}
+@media (max-width: 420px) {
+  .controls button {
+    padding: 0 4px;
+  }
+  .war-header {
+    padding: 8px;
+  }
+  .resources {
+    gap: 7px;
+  }
+  .controls {
+    gap: 4px;
+  }
+  .resources span {
+    gap: 3px;
+  }
+}
+@media (max-width: 370px) {
+  .war-header svg {
+    width: 15px;
+  }
+  .controls button {
+    font-size: 12px;
+  }
+  .resources {
+    font-size: 13px;
+  }
+  .arsenal nav svg {
+    display: none;
+  }
+}
+.battle-stage {
+  position: relative;
+}
+.battle-stage:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse farthest-side, #09172900 73%, #06142b45);
+}
+.camera-tools {
+  z-index: 2;
+}
+@container (aspect-ratio > 1.72) {
+  .camera-tools {
+    left: calc(50% + 50cqw - 33px) !important;
+    bottom: 50% !important;
+    transform: translate(-50%, 50%) !important;
+    flex-direction: column;
+    padding: 6px 2px !important;
+    border-radius: 14px !important;
+  }
+  .camera-tools button {
+    min-height: 30px;
+  }
+}
+@container (aspect-ratio < 1.32) {
+  .camera-tools {
+    bottom: -40px !important;
+  }
+}
+@container (1.32 <= aspect-ratio <= 1.72) {
+  .camera-tools {
+    bottom: 1px !important;
+    scale: 0.88;
+    transform-origin: left bottom;
+  }
+}
+@media (min-width: 681px) and (min-height: 551px) {
+  .arsenal {
+    min-height: calc(102px + min(6.1vw, 68px, 8dvh));
+  }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  .arsenal {
+    min-height: calc(189px + 11dvh);
+    justify-content: flex-end;
+  }
+  .inspector {
+    min-height: 155px;
+  }
+}
+@media (max-width: 680px) and (orientation: landscape) {
+  .resources {
+    font-size: 12px;
+  }
+  .war-header {
+    gap: 4px;
+  }
+  .controls {
+    gap: 3px;
+  }
+  .waves strong {
+    font-size: 10px;
+  }
+  .arsenal nav svg {
+    display: none;
+  }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  .arsenal {
+    min-height: 85px;
+  }
+  .camera-tools button {
+    min-height: 24px;
+  }
+}
+@media (max-width: 820px) {
+  .deck button {
+    min-height: 0;
+  }
+}
+.tower-tip,
+.placement-error {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  border: 1px solid #b48d55;
+  background: #101a30fa;
+  border-radius: 12px;
+  padding: 10px 14px;
+  box-shadow: 0 6px 18px #070c1a55;
+  color: var(--silk);
+  font-size: 13px;
+}
+.tower-tip {
+  bottom: calc(100% + 7px);
+  left: clamp(10px, 12vw, 260px);
+  max-width: min(320px, 85vw);
+  display: grid;
+  gap: 3px;
+  animation: tip-in 0.16s 0.22s both;
+}
+.tower-tip strong {
+  font:
+    800 16px Bitter,
+    serif;
+  color: #ffdc91;
+}
+.tower-tip b {
+  color: var(--dim);
+  font-size: 12px;
+}
+.placement-error {
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  .deck:has(> button:last-child:nth-child(-n + 2)) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .deck:has(> button:last-child:nth-child(-n + 2)) button {
+    min-height: calc(75px + 11dvh);
+    font-size: 14px;
+    gap: 5px;
+  }
+  .deck:has(> button:last-child:nth-child(-n + 2)) .tower-art {
+    width: min(10dvh, 80px);
+  }
+  .deck:has(> button:last-child:nth-child(5)) {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .deck:has(> button:last-child:nth-child(5)) button {
+    grid-column: span 2;
+  }
+  .deck:has(> button:last-child:nth-child(5)) button:nth-child(n + 4) {
+    grid-column: span 3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .battle button,
+  .realm button,
+  .tower-tip {
+    transition: none;
+    animation: none;
+  }
+}

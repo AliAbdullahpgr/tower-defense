@@ -71,15 +71,17 @@ function OverlayShell({ children }: { children: ReactNode }) {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       style={{
-        position: "absolute",
+        position: "fixed",
+        zIndex: 30,
+        overflowY: "auto",
         inset: 0,
         display: "flex",
-        alignItems: "center",
+        alignItems: "safe center",
         justifyContent: "center",
-        padding: 24,
-        background: "rgba(4, 12, 12, 0.8)",
-        backdropFilter: "blur(24px)",
-        WebkitBackdropFilter: "blur(24px)",
+        padding: 14,
+        background: "rgba(8, 15, 31, 0.72)",
+        backdropFilter: "blur(8px)",
+        WebkitBackdropFilter: "blur(8px)",
       }}
     >
       {children}
@@ -145,8 +147,8 @@ function ResultScreen({
           width: "min(420px, 100%)",
           border: `1px solid ${win ? `${gameUiTheme.success}50` : `${gameUiTheme.danger}50`}`,
           background: win 
-            ? `linear-gradient(135deg, rgba(34, 197, 94, 0.08), rgba(10, 26, 26, 0.85))`
-            : `linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(10, 26, 26, 0.85))`,
+            ? `linear-gradient(135deg, rgba(34, 197, 94, 0.08), rgba(18, 28, 49, 0.85))`
+            : `linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(18, 28, 49, 0.85))`,
         }}
       >
         <div style={{ textAlign: "center", marginBottom: 18 }}>
@@ -168,7 +170,7 @@ function ResultScreen({
             lineHeight: 1.4,
           }}>
             {win
-              ? `All ${stats.totalWaves} waves cleared`
+              ? `${state.trial ? "Boss defeated" : "All waves cleared"}`
               : "The line was broken"}
           </div>
         </div>
@@ -180,7 +182,7 @@ function ResultScreen({
         </div>
 
         <div style={{ marginTop: 14 }}>
-          {!saved ? (
+          {state.trial ? <div style={{textAlign:"center",color:"#dfbc85"}}>Boss challenge · Unranked</div> : !saved ? (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <input
                 type="text"
@@ -195,7 +197,7 @@ function ResultScreen({
                   padding: "8px 12px",
                   borderRadius: 14,
                   border: `1px solid ${gameUiTheme.border}`,
-                  background: "rgba(20, 50, 50, 0.4)",
+                  background: "rgba(32, 46, 73, 0.4)",
                   color: gameUiTheme.text,
                   outline: "none",
                   fontFamily: gameUiFonts.body,
@@ -315,7 +317,7 @@ function PauseScreen({
           </motion.button>
         </div>
 
-        <div style={{ color: gameUiTheme.mutedSoft, fontFamily: gameUiFonts.body, fontSize: 9, marginTop: 14 }}>
+        <div style={{ color: gameUiTheme.mutedSoft, fontFamily: gameUiFonts.body, fontSize: 12, marginTop: 14 }}>
           Press P to resume
         </div>
       </motion.div>
@@ -327,12 +329,12 @@ function StatCard({ label, value, color }: { label: string; value: string; color
   return (
     <div style={{
       padding: "8px 10px",
-      background: "rgba(20, 50, 50, 0.3)",
+      background: "rgba(32, 46, 73, 0.3)",
       borderRadius: 16,
       textAlign: "left",
       border: `1px solid ${gameUiTheme.border}`,
     }}>
-      <div style={{ color: gameUiTheme.mutedSoft, fontFamily: gameUiFonts.body, fontSize: 8, textTransform: "uppercase", letterSpacing: 0.4 }}>
+      <div style={{ color: gameUiTheme.mutedSoft, fontFamily: gameUiFonts.body, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.4 }}>
         {label}
       </div>
       <div style={{ ...metricValueStyle(color), fontSize: 14, marginTop: 2 }}>{value}</div>
