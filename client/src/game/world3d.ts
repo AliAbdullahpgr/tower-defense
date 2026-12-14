@@ -214,7 +214,18 @@ export function createWorld(canvas: HTMLCanvasElement) {
     const p = ray.ray.intersectPlane(floor, point);
     return p ? { x: p.x * C, y: p.z * C } : { x: -C, y: -C };
   }
+  let turn: { start: number; angle: number } | undefined;
+  function flip() {
+    manual = true;
+    if (reduced.matches) {
+      angle += 180;
+      position();
+      return;
+    }
+    turn = { start: performance.now(), angle };
+  }
   function reset() {
+    turn = undefined;
     manual = true;
     focus.set(9, 0, 6);
     zoom = 1;
@@ -232,6 +243,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
     pitch = 0
   ) {
     manual = true;
+    turn = undefined;
     const before = pick(x - dx, y - dy);
     zoom = T.MathUtils.clamp(zoom * scale, 0.58, 4.2);
     angle += yaw;
@@ -265,6 +277,12 @@ export function createWorld(canvas: HTMLCanvasElement) {
     }
     const elapsed = (performance.now() - start) / 1000;
     if (s.selectedTowerType) manual = true;
+    if (turn) {
+      const u = Math.min(1, (performance.now() - turn.start) / 530);
+      angle = turn.angle + 180 * u * u * (3 - 2 * u);
+      position();
+      if (u === 1) turn = undefined;
+    }
     if (!manual && !reduced.matches) {
       if (alpha) {
         angle = 24 * Math.sin(elapsed * 0.18) - 8;
@@ -482,6 +500,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
     project,
     pick,
     gesture,
+    flip,
 
     reset,
     dispose() {

@@ -968,8 +968,8 @@ function HowToPlayTab() {
       items: [
         "Choose a tower in the bottom dock or use a shortcut (1–0, Q–Y)",
         "Tap open ground to build, or drag a tower from the dock. Escape cancels placement.",
-        "Drag the map to pan. Pinch or scroll to zoom. Double-tap to recenter.",
-        "Twist two fingers to rotate. With a mouse, right-drag to rotate and tilt.",
+        "Drag sideways to orbit, or up and down to tilt. Drag half a screen or press F to see the opposite side.",
+        "Pan with two fingers, Shift-drag or right-drag. Pinch or scroll to zoom. Double-tap or press Home to reset.",
         "Press Send Wave or wait for auto-start",
       ],
     },

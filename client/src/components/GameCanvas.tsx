@@ -80,6 +80,39 @@ export default function GameCanvas({
       );
       hoverCellRef.current = null;
     }
+    function steer(e: KeyboardEvent) {
+      if (
+        !view ||
+        engine.getState().gameState !== "playing" ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,select,textarea,[contenteditable]"))
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if (key === "home") view.reset();
+      else if (key === "f") {
+        if (!e.repeat) view.flip();
+      } else if (key.startsWith("arrow")) {
+        const dx = key === "arrowleft" ? -1 : key === "arrowright" ? 1 : 0;
+        const dy = key === "arrowup" ? -1 : key === "arrowdown" ? 1 : 0;
+        view.gesture(
+          canvasWidth / 2,
+          canvasHeight / 2,
+          e.shiftKey ? dx * 30 : 0,
+          e.shiftKey ? dy * 30 : 0,
+          1,
+          e.shiftKey ? 0 : dx * 6,
+          e.shiftKey ? 0 : -dy * 4
+        );
+      } else return;
+      e.preventDefault();
+      hoverCellRef.current = null;
+      hoverPosRef.current = null;
+    }
+    window.addEventListener("keydown", steer);
     stage.addEventListener("wheel", wheel, { passive: false });
     engine.setRenderCallback((engineState, dt) => {
       if (!canvas || !ctx) return;
@@ -135,6 +168,7 @@ export default function GameCanvas({
       }
     });
     return () => {
+      window.removeEventListener("keydown", steer);
       stage.removeEventListener("wheel", wheel);
       engine.setRenderCallback(() => {});
       view?.dispose();
@@ -291,15 +325,15 @@ export default function GameCanvas({
         factor,
         twist
       );
-    } else if (e.buttons === 2 || e.shiftKey)
+    } else if (e.buttons !== 2 && !e.shiftKey)
       view?.gesture(
         canvasWidth / 2,
         canvasHeight / 2,
         0,
         0,
         1,
-        dx * 0.32,
-        -dy * 0.23
+        (dx * 360) / e.currentTarget.clientWidth,
+        (-dy * 100) / e.currentTarget.clientHeight
       );
     else
       view?.gesture(
@@ -390,6 +424,7 @@ export default function GameCanvas({
           width={canvasWidth}
           height={canvasHeight}
           aria-label="Battlefield"
+          aria-description="Drag to orbit, Shift-drag to pan, scroll to zoom, F to reverse, Home to reset."
           style={{
             cursor,
             position: "absolute",
