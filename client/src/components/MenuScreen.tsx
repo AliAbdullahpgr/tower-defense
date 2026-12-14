@@ -60,257 +60,6 @@ function getHighScores(): HighScore[] {
   }
 }
 
-// ── Particle system for background ────────────────────────
-
-interface MenuParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  opacity: number;
-  color: string;
-  life: number;
-  maxLife: number;
-  type: "ember" | "sparkle" | "dust";
-}
-
-function createParticle(W: number, H: number): MenuParticle {
-  const type =
-    Math.random() < 0.3 ? "sparkle" : Math.random() < 0.6 ? "ember" : "dust";
-  const colors =
-    type === "ember"
-      ? ["#ff6b35", "#ff8c42", "#ffa755", "#e85d26"]
-      : type === "sparkle"
-        ? ["#f4c675", "#ffd897", "#fff0cc", "#86efac"]
-        : ["#2a6a6a55", "#becbe144", "#1a5a5a33"];
-  return {
-    x: Math.random() * W,
-    y: H + Math.random() * 40,
-    vx: (Math.random() - 0.5) * 0.6,
-    vy: -(0.3 + Math.random() * 1.2),
-    size: type === "sparkle" ? 1 + Math.random() * 2 : 1.5 + Math.random() * 3,
-    opacity: 0.3 + Math.random() * 0.7,
-    color: colors[Math.floor(Math.random() * colors.length)],
-    life: 0,
-    maxLife: 120 + Math.random() * 200,
-    type,
-  };
-}
-
-function drawParticles(
-  ctx: CanvasRenderingContext2D,
-  particles: MenuParticle[],
-  W: number,
-  H: number
-) {
-  for (const p of particles) {
-    const progress = p.life / p.maxLife;
-    const fadeIn = Math.min(progress * 5, 1);
-    const fadeOut = progress > 0.7 ? 1 - (progress - 0.7) / 0.3 : 1;
-    const alpha = p.opacity * fadeIn * fadeOut;
-    if (alpha <= 0) continue;
-
-    ctx.globalAlpha = alpha;
-
-    if (p.type === "sparkle") {
-      // Diamond-shaped sparkle
-      ctx.fillStyle = p.color;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      const flicker = 0.7 + 0.3 * Math.sin(p.life * 0.15);
-      ctx.scale(flicker, flicker);
-      ctx.beginPath();
-      ctx.moveTo(0, -p.size * 1.5);
-      ctx.lineTo(p.size * 0.6, 0);
-      ctx.lineTo(0, p.size * 1.5);
-      ctx.lineTo(-p.size * 0.6, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    } else if (p.type === "ember") {
-      // Glowing circle
-      const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size * 2);
-      glow.addColorStop(0, p.color);
-      glow.addColorStop(1, "transparent");
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * 2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      // Soft dust
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.globalAlpha = 1;
-}
-
-// ── Background canvas drawing ─────────────────────────────
-
-const BG_IMAGE = "/pixellab-a-homepage-image-for-a-tower-d-1773399701424.png";
-
-function drawBgCanvas(
-  canvas: HTMLCanvasElement,
-  bgImage: HTMLImageElement | null
-) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const W = canvas.width,
-    H = canvas.height;
-
-  if (bgImage && bgImage.complete && bgImage.naturalWidth > 0) {
-    const scale = Math.max(W / bgImage.naturalWidth, H / bgImage.naturalHeight);
-    const imgW = bgImage.naturalWidth * scale;
-    const imgH = bgImage.naturalHeight * scale;
-    const imgX = (W - imgW) / 2;
-    const imgY = (H - imgH) / 2;
-    ctx.drawImage(bgImage, imgX, imgY, imgW, imgH);
-    ctx.fillStyle = "rgba(12,19,36,0.5)";
-    ctx.fillRect(0, 0, W, H);
-    return;
-  }
-
-  // Fallback sky
-  const sky = ctx.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, "#0d0520");
-  sky.addColorStop(0.45, "#1a0a3d");
-  sky.addColorStop(0.7, "#2d1a08");
-  sky.addColorStop(1, "#1a0f04");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H);
-
-  // Stars
-  const rng = (seed: number) => {
-    const x = Math.sin(seed) * 10000;
-    return x - Math.floor(x);
-  };
-  for (let i = 0; i < 150; i++) {
-    const sx = rng(i * 3.1) * W;
-    const sy = rng(i * 5.7) * H * 0.55;
-    const size = rng(i * 7.3) * 1.8 + 0.3;
-    ctx.globalAlpha = rng(i * 11.1) * 0.7 + 0.3;
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(sx, sy, size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  // Moon
-  const moonX = W * 0.82,
-    moonY = H * 0.14;
-  const moonGlow = ctx.createRadialGradient(moonX, moonY, 0, moonX, moonY, 70);
-  moonGlow.addColorStop(0, "rgba(255,249,196,0.18)");
-  moonGlow.addColorStop(1, "rgba(255,249,196,0)");
-  ctx.fillStyle = moonGlow;
-  ctx.beginPath();
-  ctx.arc(moonX, moonY, 70, 0, Math.PI * 2);
-  ctx.fill();
-  const moonBody = ctx.createRadialGradient(moonX, moonY, 2, moonX, moonY, 28);
-  moonBody.addColorStop(0, "#fffde7");
-  moonBody.addColorStop(0.7, "#fff9c4");
-  moonBody.addColorStop(1, "#f0e68c");
-  ctx.fillStyle = moonBody;
-  ctx.beginPath();
-  ctx.arc(moonX, moonY, 28, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "rgba(13,5,32,0.65)";
-  ctx.beginPath();
-  ctx.arc(moonX + 13, moonY - 4, 24, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Mountains
-  ctx.fillStyle = "#160830";
-  ctx.beginPath();
-  ctx.moveTo(0, H * 0.58);
-  ctx.lineTo(W * 0.08, H * 0.38);
-  ctx.lineTo(W * 0.16, H * 0.5);
-  ctx.lineTo(W * 0.26, H * 0.3);
-  ctx.lineTo(W * 0.36, H * 0.44);
-  ctx.lineTo(W * 0.48, H * 0.24);
-  ctx.lineTo(W * 0.58, H * 0.4);
-  ctx.lineTo(W * 0.68, H * 0.28);
-  ctx.lineTo(W * 0.78, H * 0.42);
-  ctx.lineTo(W * 0.88, H * 0.32);
-  ctx.lineTo(W, H * 0.46);
-  ctx.lineTo(W, H * 0.58);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = "#0d1520";
-  ctx.beginPath();
-  ctx.moveTo(0, H * 0.7);
-  ctx.lineTo(W * 0.05, H * 0.55);
-  ctx.lineTo(W * 0.14, H * 0.65);
-  ctx.lineTo(W * 0.22, H * 0.5);
-  ctx.lineTo(W * 0.32, H * 0.62);
-  ctx.lineTo(W * 0.42, H * 0.52);
-  ctx.lineTo(W * 0.52, H * 0.64);
-  ctx.lineTo(W * 0.62, H * 0.54);
-  ctx.lineTo(W * 0.72, H * 0.66);
-  ctx.lineTo(W * 0.82, H * 0.56);
-  ctx.lineTo(W * 0.92, H * 0.68);
-  ctx.lineTo(W, H * 0.6);
-  ctx.lineTo(W, H * 0.7);
-  ctx.closePath();
-  ctx.fill();
-
-  // Foreground
-  ctx.fillStyle = "#0d1a08";
-  ctx.beginPath();
-  ctx.moveTo(0, H);
-  ctx.lineTo(0, H * 0.78);
-  ctx.quadraticCurveTo(W * 0.12, H * 0.65, W * 0.25, H * 0.75);
-  ctx.quadraticCurveTo(W * 0.38, H * 0.65, W * 0.5, H * 0.72);
-  ctx.quadraticCurveTo(W * 0.65, H * 0.62, W * 0.78, H * 0.72);
-  ctx.quadraticCurveTo(W * 0.9, H * 0.65, W, H * 0.75);
-  ctx.lineTo(W, H);
-  ctx.closePath();
-  ctx.fill();
-
-  // Castle silhouettes
-  const drawTower = (
-    tx: number,
-    ty: number,
-    w: number,
-    h: number,
-    col: string
-  ) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(tx - w / 2, ty - h, w, h);
-    const bw = w / 4;
-    for (let i = 0; i < 4; i++) {
-      if (i % 2 === 0)
-        ctx.fillRect(
-          tx - w / 2 + i * bw,
-          ty - h - bw * 0.8,
-          bw * 0.85,
-          bw * 0.8
-        );
-    }
-    ctx.fillStyle = "rgba(255,200,50,0.25)";
-    ctx.beginPath();
-    ctx.ellipse(tx, ty - h * 0.55, w * 0.2, w * 0.28, 0, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  drawTower(W * 0.06, H * 0.68, 28, 60, "#0a0814");
-  drawTower(W * 0.14, H * 0.65, 22, 48, "#0d0a1a");
-  drawTower(W * 0.1, H * 0.65, 14, 36, "#0a0814");
-  drawTower(W * 0.84, H * 0.66, 30, 64, "#0a0814");
-  drawTower(W * 0.92, H * 0.64, 24, 52, "#0d0a1a");
-  drawTower(W * 0.88, H * 0.64, 16, 38, "#0a0814");
-
-  // Fog
-  const fog = ctx.createLinearGradient(0, H * 0.65, 0, H * 0.82);
-  fog.addColorStop(0, "rgba(26,15,4,0)");
-  fog.addColorStop(1, "rgba(13,7,2,0.85)");
-  ctx.fillStyle = fog;
-  ctx.fillRect(0, H * 0.65, W, H * 0.17);
-}
-
 // ── Mini Map Preview ──────────────────────────────────────
 
 function MapPreview({ mapId, size = 96 }: { mapId: MapId; size?: number }) {
@@ -487,12 +236,6 @@ const TAB_CONFIG: { id: MenuTab; label: string; icon: string }[] = [
 // ── Main Component ────────────────────────────────────────
 
 export default function MenuScreen({ onStart }: MenuScreenProps) {
-  const bgRef = useRef<HTMLCanvasElement>(null);
-  const particleRef = useRef<HTMLCanvasElement>(null);
-  const bgImageRef = useRef<HTMLImageElement | null>(null);
-  const particlesRef = useRef<MenuParticle[]>([]);
-  const animFrameRef = useRef<number>(0);
-
   const [selectedMap, setSelectedMap] = useState<MapId>("serpentine");
   const [selectedDifficulty, setSelectedDifficulty] =
     useState<Difficulty>("normal");
@@ -503,88 +246,6 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
   const [musicVolume, setMusicVolume] = useState(Music.volume);
 
   const highScores = getHighScores();
-
-  // ── Background + particle loop ──────────────────────────
-
-  useEffect(() => {
-    const bgCanvas = bgRef.current;
-    const pCanvas = particleRef.current;
-    if (!bgCanvas || !pCanvas) return;
-
-    // Load background
-    if (!bgImageRef.current) {
-      const img = new Image();
-      img.src = BG_IMAGE;
-      img.onload = () => {
-        bgImageRef.current = img;
-        bgCanvas.width = window.innerWidth;
-        bgCanvas.height = window.innerHeight;
-        drawBgCanvas(bgCanvas, img);
-      };
-      bgImageRef.current = img;
-    }
-
-    const resize = () => {
-      bgCanvas.width = window.innerWidth;
-      bgCanvas.height = window.innerHeight;
-      pCanvas.width = window.innerWidth;
-      pCanvas.height = window.innerHeight;
-      drawBgCanvas(bgCanvas, bgImageRef.current);
-    };
-    resize();
-    window.addEventListener("resize", resize);
-
-    // Seed initial particles
-    const W = window.innerWidth;
-    const H = window.innerHeight;
-    for (let i = 0; i < 30; i++) {
-      const p = createParticle(W, H);
-      p.y = Math.random() * H;
-      p.life = Math.random() * p.maxLife;
-      particlesRef.current.push(p);
-    }
-
-    // Animation loop
-    let running = true;
-    const loop = () => {
-      if (!running) return;
-      const ctx = pCanvas.getContext("2d");
-      if (!ctx) return;
-      const cW = pCanvas.width;
-      const cH = pCanvas.height;
-
-      ctx.clearRect(0, 0, cW, cH);
-
-      // Update particles
-      const parts = particlesRef.current;
-      for (let i = parts.length - 1; i >= 0; i--) {
-        const p = parts[i];
-        p.x += p.vx;
-        p.y += p.vy;
-        p.life++;
-        // Slight drift
-        p.vx += (Math.random() - 0.5) * 0.02;
-        if (p.life >= p.maxLife || p.y < -20 || p.x < -20 || p.x > cW + 20) {
-          parts.splice(i, 1);
-        }
-      }
-
-      // Spawn new
-      if (parts.length < 50 && Math.random() < 0.15) {
-        parts.push(createParticle(cW, cH));
-      }
-
-      drawParticles(ctx, parts, cW, cH);
-      animFrameRef.current = requestAnimationFrame(loop);
-    };
-    animFrameRef.current = requestAnimationFrame(loop);
-
-    return () => {
-      running = false;
-      cancelAnimationFrame(animFrameRef.current);
-      window.removeEventListener("resize", resize);
-    };
-  }, []);
 
   // ── Settings handlers ───────────────────────────────────
 
@@ -610,40 +271,6 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
       className="realm"
       style={{ position: "fixed", inset: 0, overflow: "hidden" }}
     >
-      {/* Background canvas */}
-      <canvas
-        ref={bgRef}
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-        }}
-      />
-
-      {/* Particle canvas */}
-      <canvas
-        ref={particleRef}
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          pointerEvents: "none",
-        }}
-      />
-
-      {/* Vignette overlay */}
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          background:
-            "radial-gradient(ellipse at center, rgba(12,19,36,0.15) 0%, rgba(5,15,15,0.65) 100%)",
-          pointerEvents: "none",
-        }}
-      />
-
       {/* Content */}
       <div
         style={{
@@ -659,7 +286,9 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
       >
         <div className="crest">
           <Castle />
-          <h1>Fantasy Tower Defense</h1>
+          <h1>
+            <span>Fantasy</span> Tower Defense
+          </h1>
         </div>
         <nav className="realm-tabs">
           {TAB_CONFIG.map(({ id, label }, i) => {
@@ -874,17 +503,14 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
     >
       <div
         style={{
-          background: "rgba(12,19,36,0.85)",
-          border: "1px solid rgba(90,103,132,0.5)",
           borderRadius: "14px",
           padding: "24px",
-          backdropFilter: "blur(8px)",
         }}
       >
         <div
           style={{
             fontFamily: "'Bitter', serif",
-            color: "#f4c675",
+            color: "#164949",
             fontSize: "20px",
             textAlign: "center",
             marginBottom: "20px",
@@ -897,7 +523,7 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
         {highScores.length === 0 ? (
           <div
             style={{
-              color: "#becbe1",
+              color: "#164949",
               fontSize: "14px",
               textAlign: "center",
               padding: "40px 20px",
@@ -964,7 +590,7 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                   >
                     <span
                       style={{
-                        color: isTop3 ? rankColors[i] : "#becbe1",
+                        color: isTop3 ? rankColors[i] : "#164949",
                         fontWeight: "bold",
                         fontFamily: "'Bitter', serif",
                         fontSize: isTop3 ? "14px" : "11px",
@@ -974,7 +600,7 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                     </span>
                     <span
                       style={{
-                        color: "#fff0cc",
+                        color: "#164949",
                         fontFamily: "'Nunito', serif",
                         fontWeight: isTop3 ? "bold" : "normal",
                         overflow: "hidden",
@@ -986,7 +612,7 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                     </span>
                     <span
                       style={{
-                        color: "#f4c675",
+                        color: "#164949",
                         fontWeight: "bold",
                         textAlign: "right",
                         fontFamily: "'Bitter', serif",
@@ -996,7 +622,7 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
                     </span>
                     <span
                       style={{
-                        color: "#ffd897",
+                        color: "#164949",
                         textAlign: "right",
                         fontFamily: "'Bitter', serif",
                       }}
@@ -1023,11 +649,9 @@ function LeaderboardTab({ highScores }: { highScores: HighScore[] }) {
       {/* Achievements gallery */}
       <div
         style={{
-          background: "rgba(12,19,36,0.85)",
-          border: "1px solid rgba(90,103,132,0.5)",
           borderRadius: "14px",
           padding: "24px",
-          backdropFilter: "blur(8px)",
+
           marginTop: "16px",
         }}
       >
@@ -1056,7 +680,7 @@ function AchievementsGrid() {
     <>
       <div
         style={{
-          color: "#becbe1",
+          color: "#164949",
           fontSize: "11px",
           textAlign: "center",
           marginBottom: "12px",
@@ -1098,7 +722,7 @@ function AchievementsGrid() {
               <div style={{ minWidth: 0 }}>
                 <div
                   style={{
-                    color: isUnlocked ? "#fbbf24" : "#becbe1",
+                    color: isUnlocked ? "#fbbf24" : "#164949",
                     fontSize: "11px",
                     fontWeight: "bold",
                     fontFamily: "'Nunito', serif",
@@ -1111,7 +735,7 @@ function AchievementsGrid() {
                 </div>
                 <div
                   style={{
-                    color: "#becbe1",
+                    color: "#164949",
                     fontSize: "9px",
                     lineHeight: 1.3,
                   }}
@@ -1150,17 +774,14 @@ function SettingsTab({
     >
       <div
         style={{
-          background: "rgba(12,19,36,0.85)",
-          border: "1px solid rgba(90,103,132,0.5)",
           borderRadius: "14px",
           padding: "28px 32px",
-          backdropFilter: "blur(8px)",
         }}
       >
         <div
           style={{
             fontFamily: "'Bitter', serif",
-            color: "#f4c675",
+            color: "#164949",
             fontSize: "20px",
             textAlign: "center",
             marginBottom: "24px",
@@ -1179,7 +800,7 @@ function SettingsTab({
           <div
             style={{
               fontFamily: "'Nunito', serif",
-              color: "#ffd897",
+              color: "#164949",
               fontSize: "12px",
               textTransform: "uppercase",
               letterSpacing: "2px",
@@ -1202,7 +823,7 @@ function SettingsTab({
           >
             <span
               style={{
-                color: "#fff0cc",
+                color: "#164949",
                 fontSize: "14px",
                 fontFamily: "'Nunito', serif",
               }}
@@ -1244,7 +865,7 @@ function SettingsTab({
             >
               <span
                 style={{
-                  color: "#fff0cc",
+                  color: "#164949",
                   fontSize: "14px",
                   fontFamily: "'Nunito', serif",
                 }}
@@ -1253,7 +874,7 @@ function SettingsTab({
               </span>
               <span
                 style={{
-                  color: "#f4c675",
+                  color: "#164949",
                   fontSize: "13px",
                   fontFamily: "'Bitter', serif",
                   fontWeight: "bold",
@@ -1272,7 +893,7 @@ function SettingsTab({
               onChange={e => onMusicVolume(Number(e.target.value) / 100)}
               style={{
                 width: "100%",
-                accentColor: "#f4c675",
+                accentColor: "#164949",
                 cursor: "pointer",
                 height: "6px",
               }}
@@ -1285,7 +906,7 @@ function SettingsTab({
           <div
             style={{
               fontFamily: "'Nunito', serif",
-              color: "#ffd897",
+              color: "#164949",
               fontSize: "12px",
               textTransform: "uppercase",
               letterSpacing: "2px",
@@ -1323,7 +944,7 @@ function SettingsTab({
               >
                 <span
                   style={{
-                    color: "#f4c675",
+                    color: "#164949",
                     background: "rgba(239,186,103,0.1)",
                     padding: "2px 8px",
                     borderRadius: "4px",
@@ -1334,7 +955,7 @@ function SettingsTab({
                 >
                   {key}
                 </span>
-                <span style={{ color: "#becbe1" }}>{desc}</span>
+                <span style={{ color: "#164949" }}>{desc}</span>
               </div>
             ))}
           </div>
@@ -1353,6 +974,8 @@ function HowToPlayTab() {
       items: [
         "Choose a tower in the bottom dock or use a shortcut (1–0, Q–Y)",
         "Tap open ground to build, or drag a tower from the dock. Escape cancels placement.",
+        "Drag the map to pan. Pinch or scroll to zoom. Double-tap to recenter.",
+        "Twist two fingers to rotate. With a mouse, right-drag to rotate and tilt.",
         "Press Send Wave or wait for auto-start",
       ],
     },
@@ -1395,17 +1018,14 @@ function HowToPlayTab() {
     >
       <div
         style={{
-          background: "rgba(12,19,36,0.85)",
-          border: "1px solid rgba(90,103,132,0.5)",
           borderRadius: "14px",
           padding: "24px",
-          backdropFilter: "blur(8px)",
         }}
       >
         <div
           style={{
             fontFamily: "'Bitter', serif",
-            color: "#f4c675",
+            color: "#164949",
             fontSize: "20px",
             textAlign: "center",
             marginBottom: "24px",
@@ -1429,7 +1049,7 @@ function HowToPlayTab() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: si * 0.1 }}
               style={{
-                background: "rgba(10,40,40,0.5)",
+                background: "transparent",
                 border: "1px solid rgba(90,103,132,0.3)",
                 borderRadius: "10px",
                 padding: "16px",
@@ -1439,7 +1059,7 @@ function HowToPlayTab() {
                 style={{
                   fontFamily: "'Nunito', serif",
                   fontWeight: "bold",
-                  color: "#ffd897",
+                  color: "#164949",
                   fontSize: "13px",
                   marginBottom: "10px",
                   paddingBottom: "6px",
@@ -1462,14 +1082,14 @@ function HowToPlayTab() {
                       display: "flex",
                       gap: "8px",
                       fontSize: "11px",
-                      color: "#fff0cc",
+                      color: "#164949",
                       lineHeight: 1.5,
                       fontFamily: "'Nunito', serif",
                     }}
                   >
                     <span
                       style={{
-                        color: "#f4c675",
+                        color: "#164949",
                         flexShrink: 0,
                         marginTop: "1px",
                       }}

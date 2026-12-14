@@ -454,14 +454,52 @@ export function makeTowers() {
   const models = new Map<string, ReturnType<typeof sculpt>>();
   const live = new Map<
     Tower["id"],
-    { key: string; base: THREE.Mesh; crown?: THREE.Mesh }
+    { landed: number; key: string; base: THREE.Mesh; crown?: THREE.Mesh }
   >();
   function mesh(g: THREE.BufferGeometry) {
     const m = new THREE.Mesh(g, material);
     m.castShadow = m.receiveShadow = true;
     return m;
   }
-  function update(s: GameEngineState, time: number) {
+  const glass = material.clone();
+  glass.transparent = true;
+  glass.opacity = 0.88;
+  let held: THREE.Mesh | undefined,
+    heldKey = "";
+  function update(
+    s: GameEngineState,
+    time: number,
+    preview?: { col: number; row: number; valid: boolean }
+  ) {
+    const now = performance.now();
+    const type = s.selectedTowerType;
+    if (held) held.visible = false;
+    if (type && preview) {
+      const key = type + "1" + (kit ? ":castle" : "");
+      if (!held || heldKey !== key) {
+        if (held) group.remove(held);
+        const model = models.get(key) ?? sculpt(type, 1, kit);
+        models.set(key, model);
+        held = mesh(model.base);
+        held.material = glass;
+        if (model.crown) {
+          const top = mesh(model.crown);
+          top.material = glass;
+          held.add(top);
+        }
+        group.add(held);
+        heldKey = key;
+      }
+      held.visible = true;
+      glass.color.set(preview.valid ? 0xffffff : 0xff6464);
+      glass.emissive.set(preview.valid ? 0x132319 : 0x750808);
+      held.position.set(
+        preview.col + 0.5,
+        0.38 + 0.045 * Math.sin(now * 0.006),
+        preview.row + 0.5
+      );
+      held.rotation.y = 0.1 * Math.sin(now * 0.004);
+    }
     const ids = new Set(s.towers.map(t => t.id));
     for (const [id, item] of live)
       if (!ids.has(id)) {
@@ -483,10 +521,17 @@ export function makeTowers() {
         const crown = model.crown ? mesh(model.crown) : undefined;
         if (crown) base.add(crown);
         group.add(base);
-        item = { key, base, crown };
+        item = { key, base, crown, landed: item?.landed ?? now };
         live.set(t.id, item);
       }
-      item.base.position.set(t.col + 0.5, 0, t.row + 0.5);
+      const u = Math.min(1, (now - item.landed) / 300);
+      const height =
+        u < 0.6
+          ? 0.38 * (1 - (u / 0.6) ** 2)
+          : 0.06 * Math.sin((Math.PI * (u - 0.6)) / 0.4);
+      const squash = 0.12 * Math.max(0, 1 - Math.abs(u - 0.6) * 5);
+      item.base.scale.set(1 + squash, 1 - squash, 1 + squash);
+      item.base.position.set(t.col + 0.5, height, t.row + 0.5);
       const top = item.crown;
       if (!top) continue;
       if (model.siege) {
@@ -512,6 +557,7 @@ export function makeTowers() {
       m.base.dispose();
       m.crown?.dispose();
     }
+    glass.dispose();
     material.dispose();
     group.clear();
     models.clear();

@@ -26,7 +26,7 @@ import type { Enemy } from "../game/types";
 
 import type { TowerType } from "../game/types";
 export interface Placement {
-  move(x: number, y: number): void;
+  move(x: number, y: number): boolean;
   drop(x: number, y: number, type: TowerType): boolean;
   clear(): void;
 }
@@ -60,18 +60,27 @@ export default function GameCanvas({
 
     const view = (world.current = createWorld(sceneRef.current!));
     setFallback(!view);
+    const stage = canvas.parentElement!.parentElement!;
     function wheel(e: WheelEvent) {
       if (!view) return;
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
-      view.change(
-        e.deltaY < 0 ? "in" : "out",
-        ((e.clientX - r.left) * canvasWidth) / r.width,
-        ((e.clientY - r.top) * canvasHeight) / r.height
+      const unit = canvasWidth / r.width;
+      const pan = !e.ctrlKey && (e.deltaX !== 0 || e.shiftKey);
+      view.gesture(
+        (e.clientX - r.left) * unit,
+        (e.clientY - r.top) * unit,
+        pan ? -e.deltaX * unit : 0,
+        pan ? -e.deltaY * unit : 0,
+        pan
+          ? 1
+          : Math.exp(
+              -e.deltaY * (e.deltaMode ? 0.05 : e.ctrlKey ? 0.009 : 0.0018)
+            )
       );
       hoverCellRef.current = null;
     }
-    canvas.addEventListener("wheel", wheel, { passive: false });
+    stage.addEventListener("wheel", wheel, { passive: false });
     engine.setRenderCallback((engineState, dt) => {
       if (!canvas || !ctx) return;
       if (engineState.gameState === "menu") return;
@@ -79,18 +88,27 @@ export default function GameCanvas({
       // Clear canvas
       ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
-      // Render game world
-      if (view) view.render(engineState, dt, ctx);
+      const cell = hoverCellRef.current;
+      const def =
+        engineState.selectedTowerType &&
+        TOWER_DEFINITIONS[engineState.selectedTowerType];
+      const canPlace = !!(
+        cell &&
+        def &&
+        engineState.gameState === "playing" &&
+        engineState.stats.gold >= def.cost &&
+        engine.canPlaceTower(cell.col, cell.row)
+      );
+      if (view)
+        view.render(
+          engineState,
+          dt,
+          ctx,
+          cell && def ? { ...cell, valid: canPlace } : undefined
+        );
       else renderGame(ctx, engineState, dt);
-
-      // Draw placement preview on top
-      if (engineState.selectedTowerType && hoverCellRef.current) {
-        const { col, row } = hoverCellRef.current;
-        const def = TOWER_DEFINITIONS[engineState.selectedTowerType];
-        const canPlace =
-          engineState.gameState === "playing" &&
-          engineState.stats.gold >= def.cost &&
-          engine.canPlaceTower(col, row);
+      if (cell && def) {
+        const { col, row } = cell;
         ctx.save();
         if (view) ctx.setTransform(view.ground);
         drawPlacementPreview(ctx, col, row, canPlace, def?.range ?? 0);
@@ -117,7 +135,7 @@ export default function GameCanvas({
       }
     });
     return () => {
-      canvas.removeEventListener("wheel", wheel);
+      stage.removeEventListener("wheel", wheel);
       engine.setRenderCallback(() => {});
       view?.dispose();
       world.current = null;
@@ -129,11 +147,13 @@ export default function GameCanvas({
       const canvas = canvasRef.current;
       if (!canvas) return null;
       const rect = canvas.getBoundingClientRect();
+      const bounds =
+        canvas.parentElement!.parentElement!.getBoundingClientRect();
       if (
-        e.clientX < rect.left ||
-        e.clientX >= rect.right ||
-        e.clientY < rect.top ||
-        e.clientY >= rect.bottom
+        e.clientX < bounds.left ||
+        e.clientX >= bounds.right ||
+        e.clientY < bounds.top ||
+        e.clientY >= bounds.bottom
       )
         return null;
       const scaleX = canvasWidth / rect.width;
@@ -151,7 +171,7 @@ export default function GameCanvas({
   );
 
   const handleClick = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>) => {
+    (e: { clientX: number; clientY: number }) => {
       if (state.gameState !== "playing") return;
       const cell = getCellFromEvent(e);
       if (!cell) return;
@@ -197,7 +217,7 @@ export default function GameCanvas({
   );
 
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>) => {
+    (e: { clientX: number; clientY: number }) => {
       const cell = getCellFromEvent(e);
       hoverCellRef.current = cell ? { col: cell.col, row: cell.row } : null;
       hoverPosRef.current = cell ? { x: cell.x, y: cell.y } : null;
@@ -215,6 +235,7 @@ export default function GameCanvas({
     () => ({
       move(clientX, clientY) {
         hoverCellRef.current = getCellFromEvent({ clientX, clientY });
+        return !!(world.current && hoverCellRef.current);
       },
       drop(clientX, clientY, type) {
         const cell = getCellFromEvent({ clientX, clientY });
@@ -233,11 +254,103 @@ export default function GameCanvas({
     const timer = setTimeout(() => setBlocked(false), 1200);
     return () => clearTimeout(timer);
   }, [blocked]);
-  const cursor = state.selectedTowerType ? "crosshair" : "pointer";
+  const cursor = state.selectedTowerType ? "crosshair" : "grab";
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const moved = useRef(false);
+  const lastTap = useRef({ x: 0, y: 0, t: -1000 });
+  function move(e: React.PointerEvent<HTMLDivElement>) {
+    const points = fingers.current,
+      old = points.get(e.pointerId);
+    if (!old) {
+      if (!points.size) handleMouseMove(e);
+      return;
+    }
+    const dx = e.clientX - old.x,
+      dy = e.clientY - old.y;
+    if (!moved.current && Math.hypot(dx, dy) < 5) return;
+    moved.current = true;
+    handleMouseLeave();
+    const r = canvasRef.current!.getBoundingClientRect(),
+      unit = canvasWidth / r.width;
+    const other = Array.from(points.values()).find(p => p !== old);
+    const view = world.current;
+    if (other) {
+      const ax = old.x - other.x,
+        ay = old.y - other.y,
+        bx = ax + dx,
+        by = ay + dy;
+      const factor =
+        Math.max(12, Math.hypot(bx, by)) / Math.max(12, Math.hypot(ax, ay));
+      const twist =
+        (Math.atan2(ax * by - ay * bx, ax * bx + ay * by) * 180) / Math.PI;
+      view?.gesture(
+        (other.x + bx / 2 - r.left) * unit,
+        (other.y + by / 2 - r.top) * unit,
+        (dx * unit) / 2,
+        (dy * unit) / 2,
+        factor,
+        twist
+      );
+    } else if (e.buttons === 2 || e.shiftKey)
+      view?.gesture(
+        canvasWidth / 2,
+        canvasHeight / 2,
+        0,
+        0,
+        1,
+        dx * 0.32,
+        -dy * 0.23
+      );
+    else
+      view?.gesture(
+        (e.clientX - r.left) * unit,
+        (e.clientY - r.top) * unit,
+        dx * unit,
+        dy * unit
+      );
+    old.x = e.clientX;
+    old.y = e.clientY;
+  }
 
   return (
     <div
+      onContextMenu={e => e.preventDefault()}
+      onPointerDown={e => {
+        if (!fingers.current.size) moved.current = e.button !== 0;
+        else moved.current = true;
+        fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={move}
+      onPointerLeave={handleMouseLeave}
+      onPointerCancel={e => {
+        fingers.current.delete(e.pointerId);
+        handleMouseLeave();
+      }}
+      onLostPointerCapture={e => fingers.current.delete(e.pointerId)}
+      onPointerUp={e => {
+        if (!fingers.current.delete(e.pointerId) || moved.current) return;
+        const prev = lastTap.current,
+          t = performance.now();
+        if (
+          !state.selectedTowerType &&
+          t - prev.t < 310 &&
+          Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 18
+        ) {
+          world.current?.reset();
+          lastTap.current.t = -1000;
+          return;
+        }
+        lastTap.current = {
+          x: e.clientX,
+          y: e.clientY,
+          t: state.selectedTowerType ? -1000 : t,
+        };
+        handleClick(e);
+      }}
       style={{
+        touchAction: "none",
+        cursor,
         width: "100%",
         height: "100%",
         display: "grid",
@@ -259,6 +372,7 @@ export default function GameCanvas({
       >
         <canvas
           ref={sceneRef}
+          data-field=""
           aria-hidden
           style={{
             position: "absolute",
@@ -266,7 +380,7 @@ export default function GameCanvas({
             top: "50%",
             transform: "translate(-50%,-50%)",
             width: "100cqw",
-            height: "100cqh",
+            height: "calc(100cqh + 460px)",
             maxWidth: "none",
             pointerEvents: "none",
           }}
@@ -276,26 +390,13 @@ export default function GameCanvas({
           width={canvasWidth}
           height={canvasHeight}
           aria-label="Battlefield"
-          onContextMenu={e => e.preventDefault()}
-          onPointerMove={e => {
-            if (e.buttons === 2) {
-              const r = e.currentTarget.getBoundingClientRect();
-              world.current?.pan(
-                (e.movementX * canvasWidth) / r.width,
-                (e.movementY * canvasHeight) / r.height
-              );
-            }
-          }}
-          onClick={handleClick}
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
           style={{
             cursor,
             position: "absolute",
             inset: 0,
             width: "100%",
             height: "100%",
-            touchAction: "manipulation",
+            touchAction: "none",
           }}
         />
         {blocked && state.selectedTowerType && (
@@ -316,51 +417,7 @@ export default function GameCanvas({
           >
             2D mode · WebGL 2 unavailable
           </span>
-        ) : (
-          <div
-            className="camera-tools"
-            style={{
-              position: "absolute",
-              bottom: 5,
-              left: "50%",
-              transform: "translateX(-50%)",
-              display: "flex",
-              background: "#111a31ee",
-              border: "1px solid #d4ba7877",
-              borderRadius: 18,
-              padding: "2px 7px",
-              color: "#ffe5a5",
-            }}
-          >
-            {[
-              ["left", "↶", "Rotate left"],
-              ["right", "↷", "Rotate right"],
-              ["tilt", "Tilt", "Change camera tilt"],
-              ["out", "−", "Zoom out"],
-              ["in", "+", "Zoom in"],
-              ["reset", "Reset", "Reset camera"],
-            ].map(([action, label, title]) => (
-              <button
-                key={action}
-                title={title}
-                aria-label={title}
-                className="hover:bg-white/15 rounded-full"
-                style={{
-                  minWidth: 30,
-                  padding: "2px 6px",
-                  fontSize: label.length > 1 ? 13 : 17,
-                  cursor: "pointer",
-                }}
-                onClick={() => {
-                  handleMouseLeave();
-                  world.current?.change(action);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

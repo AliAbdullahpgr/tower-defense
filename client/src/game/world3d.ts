@@ -35,11 +35,13 @@ function release(group: T.Group) {
 }
 
 export function createWorld(canvas: HTMLCanvasElement) {
-  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+  const alpha = !canvas.hasAttribute("data-field");
+  const gl = canvas.getContext("webgl2", { antialias: true, alpha });
   if (!gl) return null;
   const renderer = new T.WebGLRenderer({
     canvas,
     context: gl,
+    alpha,
     antialias: true,
   });
   // Project into logical HUD pixels independently of the GPU drawing buffer.
@@ -51,6 +53,10 @@ export function createWorld(canvas: HTMLCanvasElement) {
     const ratio = w / h;
     expandX = Math.max(1, ratio / (W / H));
     expandY = Math.max(1, W / H / ratio);
+    if (canvas.hasAttribute("data-field")) {
+      expandX = w / (canvas.parentElement!.clientWidth || w);
+      expandY = h / (canvas.parentElement!.clientHeight || h);
+    }
     const density = Math.min(window.devicePixelRatio, 1.5, 1920 / w, 1440 / h);
     renderer.setSize(Math.round(w * density), Math.round(h * density), false);
   }
@@ -60,7 +66,35 @@ export function createWorld(canvas: HTMLCanvasElement) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
-  scene.background = new T.Color(0x225765);
+  if (!alpha) scene.background = new T.Color(0xbce3eb);
+  // Keep the cloud layer below the islands and batch its lobes into one draw.
+  const clouds = new T.InstancedMesh(
+    new T.SphereGeometry(1, 12, 8),
+    new T.MeshBasicMaterial({ color: 0xf4fcff }),
+    42 * 6
+  );
+  const puff = new T.Object3D();
+  for (let i = 0; i < 42; i++) {
+    const x = ((i * 17.47) % 56) - 19,
+      z = ((i * 9.33) % 48) - 24,
+      r = 0.55 + (i % 5) * 0.17;
+    for (let j = 0; j < 6; j++) {
+      const size = r * (0.64 + 0.48 * Math.sin(j * 0.63));
+      puff.position.set(
+        x + (j - 3) * r,
+        -5 - (i % 3) * 1.4 + Math.sin(j * 4) * 0.25,
+        z + Math.sin(j * 2)
+      );
+      puff.scale.set(size * 1.56, size * 0.76, size);
+      puff.updateMatrix();
+      clouds.setMatrixAt(i * 6 + j, puff.matrix);
+      clouds.setColorAt(
+        i * 6 + j,
+        new T.Color([0xd7f1f6, 0xe8f8fb, 0xfaffff][i % 3])
+      );
+    }
+  }
+  if (!alpha) scene.add(clouds);
   const camera = new T.OrthographicCamera(
     -9.8,
     9.8,
@@ -150,45 +184,30 @@ export function createWorld(canvas: HTMLCanvasElement) {
   function pick(x: number, y: number) {
     return ground.inverse().transformPoint({ x, y });
   }
-  function change(action: string, x = W / 2, y = H / 2) {
-    const before = pick(x, y);
-    if (action === "reset") {
-      angle = 0;
-      tilt = 35;
-      zoom = 1;
-    }
-    if (action === "left") angle -= 15;
-    if (action === "right") angle += 15;
-    if (action === "tilt") tilt = tilt === 35 ? 52 : tilt === 52 ? 12 : 35;
-    if (action === "in" || action === "out")
-      zoom = T.MathUtils.clamp(
-        zoom * (action === "in" ? 1.22 : 1 / 1.22),
-        1,
-        3
-      );
-    position();
-    const after = pick(x, y);
-    if (zoom === 1) focus.set(9, 0, 6);
-    else {
-      focus.x = T.MathUtils.clamp(
-        focus.x + (before.x - after.x) / C,
-        9 / zoom,
-        18 - 9 / zoom
-      );
-      focus.z = T.MathUtils.clamp(
-        focus.z + (before.y - after.y) / C,
-        6 / zoom,
-        12 - 6 / zoom
-      );
-    }
+  function reset() {
+    focus.set(9, 0, 6);
+    zoom = 1;
+    angle = 0;
+    tilt = 35;
     position();
   }
-  function pan(dx: number, dy: number) {
-    if (zoom <= 1) return;
-    const start = pick(0, 0),
-      end = pick(dx, dy);
-    focus.x = T.MathUtils.clamp(focus.x + (start.x - end.x) / C, 0, 18);
-    focus.z = T.MathUtils.clamp(focus.z + (start.y - end.y) / C, 0, 12);
+  function gesture(
+    x: number,
+    y: number,
+    dx: number,
+    dy: number,
+    scale = 1,
+    yaw = 0,
+    pitch = 0
+  ) {
+    const before = pick(x - dx, y - dy);
+    zoom = T.MathUtils.clamp(zoom * scale, 0.74, 3.5);
+    angle += yaw;
+    tilt = T.MathUtils.clamp(tilt + pitch, 10, 65);
+    position();
+    const after = pick(x, y);
+    focus.x = T.MathUtils.clamp(focus.x + (before.x - after.x) / C, 0, 18);
+    focus.z = T.MathUtils.clamp(focus.z + (before.y - after.y) / C, 0, 12);
     position();
   }
   function spark(x: number, y: number, h: number, r: number, tint: string) {
@@ -197,20 +216,25 @@ export function createWorld(canvas: HTMLCanvasElement) {
     sparks.setMatrixAt(sparks.count, matrix);
     sparks.setColorAt(sparks.count++, color.set(tint));
   }
-  function render(s: State, dt: number, ctx: CanvasRenderingContext2D) {
+  function render(
+    s: State,
+    dt: number,
+    ctx: CanvasRenderingContext2D,
+    preview?: Parameters<typeof towers.update>[2]
+  ) {
     if (map !== s.mapId) {
       if (land) {
         scene.remove(land);
         release(land);
       }
-      land = terrain3d(s);
+      land = terrain3d(s, !alpha);
       scene.add(land);
       map = s.mapId;
     }
     time += (dt * s.speedMultiplier) / 1000;
     kingdom.update(s);
     units.update(s, time);
-    towers.update(s, time);
+    towers.update(s, time, preview);
     sparks.count = 0;
     for (const p of s.projectiles) {
       const from = s.towers.find(t => t.id === p.towerId);
@@ -311,6 +335,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
     wideCamera.top *= expandY;
     wideCamera.bottom *= expandY;
     wideCamera.updateProjectionMatrix();
+    clouds.position.x = 4 * Math.sin(performance.now() * 0.000055);
     renderer.render(scene, wideCamera);
     ctx.save();
     ctx.setTransform(ground);
@@ -386,25 +411,6 @@ export function createWorld(canvas: HTMLCanvasElement) {
       }
       ctx.restore();
     }
-    if ((!s.trial && s.stats.lives <= 5) || s.goldRushActive) {
-      ctx.save();
-      const shade = ctx.createRadialGradient(
-        W / 2,
-        H / 2,
-        H * 0.4,
-        W / 2,
-        H / 2,
-        W * 0.56
-      );
-      shade.addColorStop(0, "transparent");
-      shade.addColorStop(
-        1,
-        !s.trial && s.stats.lives <= 5 ? "#fd40287a" : "#ffbe2070"
-      );
-      ctx.fillStyle = shade;
-      ctx.fillRect(0, 0, W, H);
-      ctx.restore();
-    }
     drawWaveAnnouncement(ctx, s);
     drawBossBar(ctx, s);
   }
@@ -412,10 +418,13 @@ export function createWorld(canvas: HTMLCanvasElement) {
     render,
     project,
     pick,
-    change,
+    gesture,
     ground,
-    pan,
+    reset,
     dispose() {
+      clouds.geometry.dispose();
+      clouds.material.dispose();
+      clouds.dispose();
       kingdom.dispose();
       units.dispose();
       towers.dispose();

@@ -201,16 +201,6 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameEngineState
 
   ctx.restore();
 
-  // Danger vignette — pulsing red edges when the keep is nearly lost
-  if (state.gameState === 'playing' && state.stats.lives <= 5 && state.stats.lives > 0) {
-    const pulse = 0.18 + Math.sin(Date.now() / 280) * 0.08;
-    const w = ctx.canvas.width, h = ctx.canvas.height;
-    const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.72);
-    vg.addColorStop(0, 'rgba(180, 30, 30, 0)');
-    vg.addColorStop(1, `rgba(180, 30, 30, ${pulse})`);
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, w, h);
-  }
 }
 
 // ============================================================

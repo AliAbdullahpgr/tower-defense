@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="rim" x2=".45" y2="1"><stop stop-color="#fffac4"/><stop offset=".35" stop-color="#ffdf55"/><stop offset=".7" stop-color="#ed8d13"/><stop offset="1" stop-color="#ffd955"/></linearGradient></defs>
+<circle cx="16" cy="17" r="14" fill="#ac570d" stroke="#673c19" stroke-width="1.6"/>
+<circle cx="16" cy="15" r="13.6" fill="url(#rim)" stroke="#82440f" stroke-width="1.4"/>
+<circle cx="16" cy="15" r="9.5" fill="#f6a51b" stroke="#bc640b" stroke-width="1.6"/>
+<path d="m16 6 3 6 5 3-5 3-3 6-3-6-5-3 5-3Z" fill="#fff193"/>
+<path d="M5 13Q7 4 16 4" fill="none" stroke="#fffdd6" stroke-linecap="round" stroke-width="2"/>
+</svg>

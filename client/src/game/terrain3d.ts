@@ -51,9 +51,9 @@ const themes = {
   ],
 };
 
-export function terrain3d(s: GameEngineState): THREE.Group {
+export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
   const group = new THREE.Group();
-  const [grass, shade, light, road, bank, crown, sea] = themes[s.mapId];
+  const [grass, shade, light, road, bank, crown] = themes[s.mapId];
   let seed = 311 + s.pathCells.size;
   const rand = () =>
     (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -218,64 +218,58 @@ export function terrain3d(s: GameEngineState): THREE.Group {
   }
   put("block", W / 2, -0.65, H / 2, W, 1.26, H, "#514052");
   put("block", W / 2, -0.1, H / 2, W + 0.01, 0.17, H + 0.01, shade);
-  put("block", W / 2, -1.23, H / 2, 80, 0.1, 80, sea);
+
   // Offshore outcrops frame the island on ultrawide and portrait screens.
   // A separate sequence preserves the level's existing terrain seed.
   let seedOffshore = 437;
   const offshore = () =>
     (seedOffshore = (Math.imul(seedOffshore, 1664525) + 1013904223) >>> 0) /
     4294967296;
-  for (const [x, z] of [
-    [-5, 1],
-    [-7, 8],
-    [-3.8, 11.6],
-    [22, 3.5],
-    [25, 7],
-    [22.6, 11],
-    [3, -3],
-    [14, -4],
-    [6, 15.7],
-    [16, 17.5],
-  ]) {
-    for (let j = 0; j < 11; j++) {
-      const dx = x + (offshore() - 0.5) * 3,
-        dz = z + (offshore() - 0.5) * 1.85;
-      const r = 0.28 + offshore() * 0.55;
-      put("rock", dx, -1.15, dz, r * 1.14, 0.055, r, "#68bbbe");
-      put("rock", dx, -1.19, dz, r, r * 0.93, r * 0.88, "#5c6774");
-      if (j % 3 === 0) {
-        put(
-          "rock",
-          dx,
-          -1.02 + r * 0.46,
-          dz,
-          r * 0.9,
-          r * 0.32,
-          r * 0.76,
-          grass
-        );
-        put("pine", dx, -0.65 + r * 0.8, dz, 0.35, 1.17, 0.35, shade);
-        put("pine", dx, -0.31 + r * 0.8, dz, 0.27, 0.92, 0.27, crown);
+  if (surrounding)
+    for (const [x, z] of [
+      [-10, 4],
+      [29, 1],
+      [11, -9],
+      [0, 19],
+      [10, 20],
+      [20, 20],
+      [-5, 1],
+      [-7, 8],
+      [-3.8, 11.6],
+      [22, 3.5],
+      [25, 7],
+      [22.6, 11],
+      [3, -5.6],
+      [14, -6.2],
+      [5, 24.7],
+      [16, 25.5],
+    ]) {
+      const radius = 1.55 + offshore() * 0.8;
+      put("rock", x, -2.05, z, radius, 1.45, radius * 0.75, "#847868");
+      put("rock", x, -0.99, z, radius * 1.07, 0.52, radius * 0.82, shade);
+      put("rock", x, -0.8, z, radius * 1.06, 0.4, radius * 0.8, grass);
+      for (let j = 0; j < 11; j++) {
+        const dx = x + (offshore() - 0.5) * 3,
+          dz = z + (offshore() - 0.5) * 1.85;
+        const r = 0.28 + offshore() * 0.55;
+
+        put("rock", dx, -1.19, dz, r, r * 0.93, r * 0.88, "#5c6774");
+        if (j % 3 === 0) {
+          put(
+            "rock",
+            dx,
+            -1.02 + r * 0.46,
+            dz,
+            r * 0.9,
+            r * 0.32,
+            r * 0.76,
+            grass
+          );
+          put("pine", dx, -0.65 + r * 0.8, dz, 0.35, 1.17, 0.35, shade);
+          put("pine", dx, -0.31 + r * 0.8, dz, 0.27, 0.92, 0.27, crown);
+        }
       }
     }
-  }
-  for (let i = 0; i < 1200; i++) {
-    const x = rand() * 30 - 6,
-      z = rand() * 22 - 5;
-    if (x > 0 && x < W && z > 0 && z < H) continue;
-    put(
-      "rock",
-      x,
-      -1.18,
-      z,
-      0.07 + rand() * 0.49,
-      0.017,
-      0.014 + rand() * 0.037,
-      rand() < 0.12 ? "#86dde0" : sea,
-      0,
-      0.9 + rand() * 0.75
-    );
-  }
   function pine(x: number, z: number, h: number) {
     put(
       "pillar",
@@ -334,7 +328,7 @@ export function terrain3d(s: GameEngineState): THREE.Group {
         radius + 0.17,
         0.048,
         radius + 0.17,
-        "#49b3be",
+        "#766759",
         rand()
       );
       if (gap) continue;

@@ -19,7 +19,6 @@ import AchievementToast, {
 } from "../components/AchievementToast";
 import { checkAchievements } from "../game/achievements";
 import { Music, SFX } from "../game/audio";
-import { gameUiFonts, gameUiTheme } from "../lib/game-ui-theme";
 
 // Singleton engine to avoid re-creation issues
 let globalEngine: GameEngine | null = null;
@@ -198,14 +197,14 @@ export default function Home() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#0a1a1a",
+          background: "#daf1f1",
         }}
       >
         <div
           style={{
-            color: "#4dd0e1",
+            color: "#086f60",
             fontSize: "1.25rem",
-            fontFamily: "'Uncial Antiqua', serif",
+            fontFamily: "Bitter, serif",
           }}
         >
           Loading the realm...
@@ -229,7 +228,7 @@ export default function Home() {
         width: "100%",
         height: "100dvh",
         overflow: "hidden",
-        background: gameUiTheme.page,
+        background: "#bce3eb",
         display: "flex",
         flexDirection: "column",
       }}
@@ -247,7 +246,7 @@ export default function Home() {
       {/* Main game area — takes remaining height */}
       <div
         className="battle-stage"
-        style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}
+        style={{ flex: 1, display: "flex", minHeight: 0 }}
       >
         {/* Canvas area */}
         <div
@@ -255,7 +254,6 @@ export default function Home() {
             position: "relative",
             flex: 1,
             minWidth: 0,
-            overflow: "hidden",
           }}
         >
           <GameCanvas

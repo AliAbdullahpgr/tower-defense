@@ -1,5 +1,4 @@
 import {
-  Coins,
   Heart,
   Trophy,
   Skull,
@@ -59,7 +58,7 @@ export default function GameHUD({
           }
           className="money"
         >
-          <Coins />
+          <img src="/art/gold.svg" width="24" height="24" alt="Gold" />
           {stats.gold.toLocaleString()}
         </span>
         <span title="Lives">

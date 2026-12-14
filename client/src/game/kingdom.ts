@@ -195,15 +195,6 @@ export function createKingdom() {
           tree ? colors[s.mapId] : "#ffffff"
         );
       }
-    for (let i = 0; i < 58; i++)
-      put(
-        i % 3 ? "waterlily_A" : "waterplant_A",
-        rand() * 20 - 1,
-        i % 2 ? -1 - rand() * 2 : 13 + rand() * 2,
-        0.28 + rand() * 0.49,
-        rand() * 6,
-        -1.16
-      );
     for (const [name, items] of plan) {
       const root = source!.getObjectByName(name);
       if (!root) throw new Error("Missing scenery blueprint " + name);

@@ -1,14 +1,5 @@
 import { useRef, useState, useEffect } from "react";
-import {
-  Coins,
-  Zap,
-  Snowflake,
-  X,
-  Castle,
-  Swords,
-  Shield,
-  Sparkles,
-} from "lucide-react";
+import { X } from "lucide-react";
 import type { GameEngine, GameEngineState } from "../game/engine";
 import type { TowerType, TargetingMode } from "../game/types";
 import { TOWER_DEFINITIONS, TOWER_SPECIALIZATIONS } from "../game/constants";
@@ -77,11 +68,11 @@ const TOWER_HOTKEY_MAP: Partial<Record<TowerType, string>> = {
 };
 
 const types = TOWER_CATEGORIES.flatMap(c => c.towers);
-const icons = [Swords, Shield, Sparkles, Castle];
+const icons = ["bow", "shield", "summon", "siege"];
 const powers = {
-  lightningStorm: [Zap, "Storm"],
-  freezeWave: [Snowflake, "Freeze"],
-  goldRush: [Coins, "Gold"],
+  lightningStorm: ["storm", "Storm"],
+  freezeWave: ["freeze", "Freeze"],
+  goldRush: ["treasure", "Gold"],
 } as const;
 const names = [
   "Archer",
@@ -268,7 +259,7 @@ export default function TowerShop({
         <section className="blueprints">
           <nav>
             {TOWER_CATEGORIES.map((c, i) => {
-              const Icon = icons[i];
+              const icon = icons[i];
               return (
                 <button
                   key={c.label}
@@ -279,7 +270,12 @@ export default function TowerShop({
                     setTab(i);
                   }}
                 >
-                  <Icon size={15} />
+                  <img
+                    width="24"
+                    height="24"
+                    src={"/art/" + icon + ".svg"}
+                    alt=""
+                  />
                   {c.label}
                 </button>
               );
@@ -323,12 +319,12 @@ export default function TowerShop({
                       engine.selectTowerType(type);
                     }
                     const img = ghost.current!;
-                    img.hidden = false;
+                    img.hidden =
+                      placement.current?.move(e.clientX, e.clientY) ?? false;
                     Object.assign(img.style, art(type), {
                       left: e.clientX + "px",
                       top: e.clientY + "px",
                     });
-                    placement.current?.move(e.clientX, e.clientY);
                   }}
                   onPointerUp={e => {
                     const press = drag.current;
@@ -360,7 +356,7 @@ export default function TowerShop({
                   <span className="tower-art" style={art(type)} />
                   <span>{names[types.indexOf(type)]}</span>
                   <b>
-                    <Coins size={12} />
+                    <img src="/art/gold.svg" width="16" height="16" alt="" />
                     {d.cost}
                   </b>
                 </button>
@@ -373,7 +369,7 @@ export default function TowerShop({
         <strong>Abilities</strong>
         <div>
           {state.abilities.map(a => {
-            const [Icon, label] = powers[a.type],
+            const [artName, label] = powers[a.type],
               ready = !a.active && a.currentCooldown <= 0;
             const fraction = a.active
               ? a.activeTimer / a.duration
@@ -387,7 +383,12 @@ export default function TowerShop({
                 onClick={() => engine.activateAbility(a.type)}
               >
                 <span>
-                  <Icon />
+                  <img
+                    src={"/art/" + artName + ".svg"}
+                    width="64"
+                    height="64"
+                    alt=""
+                  />
                 </span>
                 {label}
                 <div className="track">
