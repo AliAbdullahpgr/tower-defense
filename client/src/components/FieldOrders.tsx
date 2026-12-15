@@ -1,6 +1,6 @@
 import { orderWave } from "../game/engine";
 import type { GameEngine, GameEngineState } from "../game/engine";
-import { DIFFICULTY_MULTIPLIERS } from "../game/constants";
+import { ENEMY_DEFINITIONS, DIFFICULTY_MULTIPLIERS } from "../game/constants";
 import { bossInfo } from "../game/bosses";
 import { Hammer, X } from "lucide-react";
 
@@ -12,6 +12,9 @@ export default function FieldOrders({
   engine: GameEngine;
 }) {
   const captain = s.alliedUnits.find(u => u.id === "captain" && u.alive);
+  const marked = s.enemies.find(
+    e => e.id === s.priorityId && e.alive && !e.dying
+  );
   const charging = s.enemies.find(e => e.id === s.siegeCast?.id);
   const ready = s.abilities
     .filter(a => a.currentCooldown <= 0)
@@ -116,6 +119,25 @@ export default function FieldOrders({
           <button onClick={() => engine.command(null)}>
             {hint} <X size={14} />
           </button>
+        ) : marked ? (
+          <button onClick={() => engine.prioritize(null)}>
+            Focus ·{" "}
+            {bossInfo(marked.type)?.name ?? ENEMY_DEFINITIONS[marked.type].name}{" "}
+            · {Math.ceil(marked.hp)} HP <X size={14} />
+          </button>
+        ) : !s.trial &&
+          orderWave(s) >= 4 &&
+          orderWave(s) <= 5 &&
+          !s.selectedTowerId &&
+          !s.selectedTowerType &&
+          !s.ward ? (
+          <span>Hold the road to place a frost ward · once per wave</span>
+        ) : s.stats.wave < 2 && !s.selectedTowerType && !s.selectedTowerId ? (
+          <span>
+            {s.waveInProgress
+              ? "Tap an enemy to focus fire"
+              : "Double-tap to zoom · Z entrance · X center · C palace · V follow"}
+          </span>
         ) : !s.trial &&
           !s.waveInProgress &&
           s.stats.gold >= 300 &&

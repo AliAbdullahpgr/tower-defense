@@ -54,7 +54,13 @@ export default function GameCanvas({
       return;
     const motor = siegeEngine();
     const refresh = () =>
-      motor.speed(document.hidden||engine.getState().rewards.length ? 0 : engine.getState().siegeCast?1:engine.getState().speedMultiplier);
+      motor.speed(
+        document.hidden || engine.getState().rewards.length
+          ? 0
+          : engine.getState().siegeCast
+            ? 1
+            : engine.getState().speedMultiplier
+      );
     refresh();
     const id = setInterval(refresh, 120);
     return () => {
@@ -112,8 +118,11 @@ export default function GameCanvas({
       )
         return;
       const key = e.key.toLowerCase();
+      if (engine.getState().rewards.length) return;
       if (key === "home") view.reset();
-      else if (["+", "=", "-"].includes(key))
+      else if (["z", "x", "c", "v"].includes(key)) {
+        if (!e.repeat) view.zone(engine.getState(), key);
+      } else if (["+", "=", "-"].includes(key))
         view.gesture(
           canvasWidth / 2,
           canvasHeight / 2,
@@ -176,22 +185,39 @@ export default function GameCanvas({
         ctx.restore();
       }
 
-      const command=engineState.command;
-      if(view&&command){
-        const tower=engineState.towers.find(t=>t.id===command);
+      const command = engineState.command;
+      if (view && command) {
+        const tower = engineState.towers.find(t => t.id === command);
         ctx.save();
-        if(tower){
+        if (tower) {
           ctx.beginPath();
-          for(let i=0;i<=80;i++){
-            const a=i*Math.PI/40,r=tower.range*CELL_SIZE;
-            const p=view.project(tower.x+r*Math.cos(a),tower.y+r*Math.sin(a),.07);
-            ctx.lineTo(p.x,p.y);
+          for (let i = 0; i <= 80; i++) {
+            const a = (i * Math.PI) / 40,
+              r = tower.range * CELL_SIZE;
+            const p = view.project(
+              tower.x + r * Math.cos(a),
+              tower.y + r * Math.sin(a),
+              0.07
+            );
+            ctx.lineTo(p.x, p.y);
           }
-          ctx.fillStyle="#fff4a219";ctx.strokeStyle="#fff1a4";ctx.lineWidth=3;ctx.fill();ctx.stroke();
+          ctx.fillStyle = "#fff4a219";
+          ctx.strokeStyle = "#fff1a4";
+          ctx.lineWidth = 3;
+          ctx.fill();
+          ctx.stroke();
         }
-        if(cell){
-          const p=view.project((cell.col+.5)*CELL_SIZE,(cell.row+.5)*CELL_SIZE,.08);
-          ctx.strokeStyle="#fff5a3";ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(p.x,p.y,20,12,0,0,Math.PI*2);ctx.stroke();
+        if (cell) {
+          const p = view.project(
+            (cell.col + 0.5) * CELL_SIZE,
+            (cell.row + 0.5) * CELL_SIZE,
+            0.08
+          );
+          ctx.strokeStyle = "#fff5a3";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, 20, 12, 0, 0, Math.PI * 2);
+          ctx.stroke();
         }
         ctx.restore();
       }
@@ -224,7 +250,7 @@ export default function GameCanvas({
   }, [engine, canvasWidth, canvasHeight]);
 
   const getCellFromEvent = useCallback(
-    (e: { clientX: number; clientY: number }) => {
+    (e: { clientX: number; clientY: number }, allowOverhang = false) => {
       const canvas = canvasRef.current;
       if (!canvas) return null;
       const rect = canvas.getBoundingClientRect();
@@ -244,7 +270,10 @@ export default function GameCanvas({
       const { x, y } = world.current?.pick(sx, sy) ?? { x: sx, y: sy };
       const col = Math.floor(x / CELL_SIZE);
       const row = Math.floor(y / CELL_SIZE);
-      if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS)
+      if (
+        !allowOverhang &&
+        (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS)
+      )
         return null;
       return { col, row, x, y, sx, sy };
     },
@@ -254,10 +283,17 @@ export default function GameCanvas({
   const handleClick = useCallback(
     (e: { clientX: number; clientY: number }) => {
       if (state.gameState !== "playing") return;
-      const cell = getCellFromEvent(e);
+      const cell = getCellFromEvent(
+        e,
+        !state.selectedTowerType && !engine.getState().command
+      );
       if (!cell) return;
 
-      if(engine.getState().command){engine.moveGuard(cell.x,cell.y);handleMouseLeave();return;}
+      if (engine.getState().command) {
+        engine.moveGuard(cell.x, cell.y);
+        handleMouseLeave();
+        return;
+      }
       if (state.selectedTowerType) {
         const placed = engine.placeTower(
           cell.col,
@@ -272,12 +308,80 @@ export default function GameCanvas({
         } else setBlocked(true);
       } else {
         const view = world.current;
+        const live = engine.getState();
+        // Project the full height and width so close-ups and silhouettes beyond the board stay selectable.
+        const hitDistance = (
+          x: number,
+          y: number,
+          base: number,
+          height: number,
+          width: number,
+          min: number
+        ) => {
+          if (!view) return Infinity;
+          const a = view.project(x, y, base),
+            b = view.project(x, y, base + height);
+          const dx = b.x - a.x,
+            dy = b.y - a.y;
+          const t = Math.min(
+            1,
+            Math.max(
+              0,
+              ((cell.sx - a.x) * dx + (cell.sy - a.y) * dy) /
+                (dx * dx + dy * dy || 1)
+            )
+          );
+          const edge = view.project(x + CELL_SIZE * width, y, base);
+          const side = view.project(x, y + CELL_SIZE * width, base);
+          const radius = Math.max(min, Math.hypot(edge.x - a.x, side.x - a.x));
+          const d = Math.hypot(cell.sx - a.x - t * dx, cell.sy - a.y - t * dy);
+          return d <= radius ? d : Infinity;
+        };
+        if (view) {
+          let nearest: string | null = null;
+          let best = Infinity;
+          for (const enemy of live.enemies) {
+            if (
+              !enemy.alive ||
+              enemy.dying ||
+              enemy.reached ||
+              enemy.isTunneling
+            )
+              continue;
+            const d = hitDistance(
+              enemy.x,
+              enemy.y,
+              enemy.isFlying ? 0.55 : 0.08,
+              enemy.isBoss ? 1.65 : 0.53,
+              enemy.isBoss ? 0.84 : 0.29,
+              enemy.isBoss ? 40 : 18
+            );
+            if (d < best) {
+              best = d;
+              nearest = enemy.id;
+            }
+          }
+          const hero = live.alliedUnits.find(
+            a => a.id === "captain" && a.alive
+          );
+          if (hero && hitDistance(hero.x, hero.y, 0, 1, 0.34, 18) < best) {
+            engine.command("royal-guard");
+            return;
+          }
+          if (nearest) {
+            engine.selectTower(null);
+            hit.current = nearest;
+            engine.prioritize(nearest);
+            return;
+          }
+        }
         const tower =
           state.towers.find(t => t.col === cell.col && t.row === cell.row) ??
           (view &&
             state.towers.find(t => {
-              const center = view.project(t.x, t.y, 0.78);
-              return Math.hypot(center.x - cell.sx, center.y - cell.sy) < 24;
+              return Number.isFinite(
+                hitDistance(t.x, t.y, 0.1, 1.45, 0.45, 20)
+              );
             }));
         if (tower) {
           engine.selectTower(
@@ -336,9 +440,12 @@ export default function GameCanvas({
     const timer = setTimeout(() => setBlocked(false), 1200);
     return () => clearTimeout(timer);
   }, [blocked]);
-  const cursor = state.selectedTowerType || state.command ? "crosshair" : "grab";
+  const cursor =
+    state.selectedTowerType || state.command ? "crosshair" : "grab";
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(false);
+  const pressedAt = useRef(0);
+  const hit = useRef<string | null>(null);
   const lastTap = useRef({ x: 0, y: 0, t: -1000 });
   function move(e: React.PointerEvent<HTMLDivElement>) {
     const points = fingers.current,
@@ -398,6 +505,7 @@ export default function GameCanvas({
     <div
       onContextMenu={e => e.preventDefault()}
       onPointerDown={e => {
+        pressedAt.current = performance.now();
         if (!fingers.current.size) moved.current = e.button !== 0;
         else moved.current = true;
         fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -412,18 +520,45 @@ export default function GameCanvas({
       onLostPointerCapture={e => fingers.current.delete(e.pointerId)}
       onPointerUp={e => {
         if (!fingers.current.delete(e.pointerId) || moved.current) return;
-        if(engine.getState().command){lastTap.current.t=-1000;handleClick(e);return;}
+        if (engine.getState().command) {
+          lastTap.current.t = -1000;
+          handleClick(e);
+          return;
+        }
+        if (
+          !state.selectedTowerType &&
+          performance.now() - pressedAt.current >= 400
+        ) {
+          const cell = getCellFromEvent(e);
+          if (cell && engine.placeWard(cell.col, cell.row)) {
+            lastTap.current.t = -1000;
+            return;
+          }
+        }
         const prev = lastTap.current,
           t = performance.now();
         if (
           !state.selectedTowerType &&
-          t - prev.t < 310 &&
+          t - prev.t < 380 &&
           Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 18
         ) {
-          world.current?.reset();
+          const view = world.current,
+            cell = getCellFromEvent(e);
+          const live = engine.getState();
+          engine.selectTower(null);
+          if (
+            view &&
+            hit.current &&
+            live.enemies.some(a => a.id === hit.current && a.alive && !a.dying)
+          ) {
+            if (live.priorityId !== hit.current) engine.prioritize(hit.current);
+            view.zone(live, "v");
+          } else if (view && cell) view.landmark(live, cell.x, cell.y);
+          else view?.reset();
           lastTap.current.t = -1000;
           return;
         }
+        hit.current = null;
         lastTap.current = {
           x: e.clientX,
           y: e.clientY,
@@ -473,7 +608,7 @@ export default function GameCanvas({
           width={canvasWidth}
           height={canvasHeight}
           aria-label="Battlefield"
-          aria-description="Drag to orbit, Shift-drag to pan, scroll to zoom, F to reverse, Home to reset."
+          aria-description="Drag to orbit, Shift-drag to pan, scroll to zoom, Z entrance, X center, C palace, V follow, F reverse, Home reset."
           style={{
             cursor,
             position: "absolute",

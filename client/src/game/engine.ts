@@ -39,6 +39,8 @@ export interface GameEngineState {
   ranger:boolean;
   healWave:number;
   waveLosses:Record<string,number>;
+  ward:{x:number;y:number;wave:number;left:number;triggered:boolean}|null;
+  priorityId:string|null;
   repairWave:number;
   pendingWaves:number;
   enemies: Enemy[];
@@ -92,7 +94,7 @@ export function createInitialState(mapId: MapId = 'serpentine', difficulty: Diff
   );
   return {
     rewards:[],unlockedRank:0,boons:{},rallies:{},guardReturnMs:0,command:null,orderError:"",
-    breach:null,losses:{},siegeCast:null,exposedMs:0,exposedId:null,ranger:false,healWave:-1,waveLosses:{},repairWave:-1,pendingWaves:0,
+    breach:null,losses:{},siegeCast:null,exposedMs:0,exposedId:null,ranger:false,healWave:-1,waveLosses:{},ward:null,priorityId:null,repairWave:-1,pendingWaves:0,
     enemies: [],
     towers: [],
     projectiles: [],
@@ -243,6 +245,21 @@ export class GameEngine {
     }else s.orderError="Choose a closer rally point";
     this.notify();
   }
+  placeWard(col:number,row:number){
+    const s=this.state,wave=orderWave(s);
+    if(s.trial||wave<4||s.gameState!=='playing'||s.rewards.length||s.ward?.wave===wave||!s.pathCells.has(col+','+row))return false;
+    const x=(col+.5)*CELL_SIZE,y=(row+.5)*CELL_SIZE;
+    s.ward={x,y,wave,left:6000,triggered:false};
+    this.addFloatingText(x,y,'Frost ward','#abfaff',1);
+    this.notify();
+    return true;
+  }
+  prioritize(id:string|null){
+    const s=this.state;
+    if(s.gameState!=='playing'||s.rewards.length)return;
+    s.priorityId=id!==s.priorityId&&s.enemies.some(e=>e.id===id&&e.alive&&!e.dying&&!e.reached&&!e.isTunneling)?id:null;
+    this.notify();
+  }
   mend(){
     const s=this.state;
     if(s.unlockedRank<2||s.gameState!=='playing'||s.rewards.length||s.healWave===orderWave(s)||!s.alliedUnits.some(u=>u.id==='captain'&&u.alive))return;
@@ -323,6 +340,7 @@ export class GameEngine {
       }
       if(this.state.breach && (this.state.breach.left-=rawDt)<=0)this.state.breach=null;
       this.update(dt);
+      if(this.state.priorityId&&!this.state.enemies.some(e=>e.id===this.state.priorityId&&e.alive&&!e.dying&&!e.reached))this.state.priorityId=null;
       if (this.renderCallback) this.renderCallback(this.state,dt/this.state.speedMultiplier);
       // The canvas redraws every frame via renderCallback; React UI (HUD/shop)
       // only needs periodic updates — notifying at 60fps re-renders the whole tree.
@@ -341,6 +359,9 @@ export class GameEngine {
     this.updateWave(dt);
     if(this.state.rewards.length||this.state.gameState!=='playing')return;
     this.updateCharge(dt);
+    const ward=this.state.ward;
+    if(ward&&ward.wave!==orderWave(this.state))this.state.ward=null;
+    else if(ward?.triggered)ward.left=Math.max(0,ward.left-dt);
     this.updateEnemies(dt);
     this.updateTowers(dt);
     this.updateProjectiles(dt);
@@ -843,7 +864,11 @@ export class GameEngine {
       const stride = enemy.isBoss && bossPhase(enemy)==='Ghost stride'
         ? enemy.baseSpeed : enemy.speed * enemy.slowFactor;
       const pace=s.siegeCast?.id===enemy.id?.25:this.sprint?.id===enemy.id?1.9:1;
-      const moveSpeed = stride * pace * (enemy.isBoss?bossPace(enemy):1) * CELL_SIZE * (dt / 1000);
+      const ward=s.ward;
+      const chilled=ward&&ward.left>0&&!enemy.isFlying&&!enemy.isTunneling&&enemy.type!=='banshee'&&
+        !(enemy.isBoss&&bossPhase(enemy)==='Ghost stride')&&Math.hypot(enemy.x-ward.x,enemy.y-ward.y)<CELL_SIZE*1.45;
+      if(chilled)ward.triggered=true;
+      const moveSpeed = stride * (chilled?(enemy.isBoss?.75:.4):1) * pace * (enemy.isBoss?bossPace(enemy):1) * CELL_SIZE * (dt / 1000);
 
       if (dist <= moveSpeed) {
         enemy.x = targetX;
@@ -999,6 +1024,7 @@ export class GameEngine {
       const dy = enemy.y - tower.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist <= rangePixels) {
+        if(enemy.id===this.state.priorityId)return enemy;
         candidates.push(enemy);
       }
     }

@@ -982,8 +982,11 @@ function HowToPlayTab() {
       items: [
         "Choose a tower in the bottom dock or use a shortcut (1–0, Q–Y)",
         "Tap open ground to build, or drag a tower from the dock. Escape cancels placement.",
+        "Double-tap the red flag, middle bend or gate for a zone view. From wave four, hold the road for a frost ward. It slows ground enemies for six seconds after contact.",
+        "Z looks toward the entrance, X looks down on the middle and C faces the palace. V follows a marked enemy, boss or commander.",
+        "Tap your commander, then tap a destination. Tap an enemy to concentrate tower fire. Double-tap it to follow. Drag to break away.",
         "Drag sideways to orbit, or up and down to tilt. Drag half a screen or press F to see the opposite side.",
-        "Pan with two fingers, Shift-drag or right-drag. Pinch, scroll or use + and − to zoom. Double-tap or press Home to reset.",
+        "Pan with two fingers, Shift-drag or right-drag. Pinch, scroll or use + and − to zoom. Double-tap a location for a close view, then double-tap terrain again to pull back. Home resets the camera.",
         "Press H or select Captain, then tap the road to send your captain there. Select a barracks and Rally to move its troops.",
         "Use Freeze or Storm during a boss charge to interrupt it and deal 55% more damage.",
         "Choose a reward after each wave. Rushing stacks waves and saves their rewards until the road is clear.",

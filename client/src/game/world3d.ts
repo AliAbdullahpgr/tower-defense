@@ -130,6 +130,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
   }
   const radius = ring(0.987, 1, 0.91),
     heroRing = ring(0.39, 0.455, 0.99),
+    wardRing = ring(1.39, 1.45, 0.8),
+    targetRing = ring(0.42, 0.49, 1),
     bossRing = ring(0.94, 1, 0.98),
     spellRing = ring(0.965, 1, 0.82),
     halo = ring(0, 1, 0.105),
@@ -273,7 +275,102 @@ export function createWorld(canvas: HTMLCanvasElement) {
     return p ? { x: p.x * C, y: p.z * C } : { x: -C, y: -C };
   }
   let turn: { start: number; angle: number } | undefined;
+  let flight:
+    | {
+        start: number;
+        origin: T.Vector3;
+        target: T.Vector3;
+        yaw: number;
+        delta: number;
+        pitch: number;
+        endPitch: number;
+        from: number;
+        to: number;
+      }
+    | undefined;
+  let tracking: string | undefined;
+  function travel(
+    x: number,
+    z: number,
+    yaw: number,
+    pitch: number,
+    magnification: number,
+    id?: string
+  ) {
+    manual = true;
+    turn = undefined;
+    tracking = id;
+    const delta = T.MathUtils.euclideanModulo(yaw - angle + 180, 360) - 180;
+    flight = {
+      start: performance.now(),
+      origin: focus.clone(),
+      target: new T.Vector3(x, 0, z),
+      yaw: angle,
+      delta,
+      pitch: tilt,
+      endPitch: pitch,
+      from: zoom,
+      to: magnification,
+    };
+  }
+  function zone(s: State, key: string) {
+    if (key === "v") {
+      const unit =
+        s.enemies.find(e => e.id === s.priorityId && e.alive && !e.dying) ??
+        s.enemies.find(e => e.isBoss && e.alive && !e.dying) ??
+        s.alliedUnits.find(u => u.id === "captain" && u.alive);
+      if (unit)
+        travel(
+          unit.x / C,
+          unit.y / C,
+          angle,
+          63,
+          "isBoss" in unit && unit.isBoss ? 2.65 : 3.35,
+          unit.id
+        );
+      return;
+    }
+    const road = s.waypoints;
+    const i =
+      key === "z"
+        ? 0
+        : key === "c"
+          ? road.length - 1
+          : Math.floor(road.length / 2);
+    const [x, z] = road[i],
+      [nx, nz] = road[i === road.length - 1 ? i - 1 : i + 1];
+    const mid = key === "x";
+    travel(
+      x + 0.5 + (nx - x) * (mid ? 0.5 : 0.24),
+      z + 0.5 + (nz - z) * (mid ? 0.5 : 0.24),
+      mid ? -32 : (Math.atan2(nx - x, nz - z) * 180) / Math.PI + 24,
+      mid ? 19 : 62,
+      mid ? 1.75 : 2.95
+    );
+  }
+  function landmark(s: State, x: number, y: number) {
+    if (zoom <= 2.2 && !tracking) {
+      const road = s.waypoints;
+      for (const [key, i] of [
+        ["z", 0],
+        ["c", road.length - 1],
+        ["x", Math.floor(road.length / 2)],
+      ] as const) {
+        const [col, row] = road[i];
+        if (Math.hypot(x / C - col - 0.5, y / C - row - 0.5) < 1.45) {
+          zone(s, key);
+          return;
+        }
+      }
+    }
+    inspect(x, y);
+  }
+  function inspect(x: number, y: number) {
+    if (zoom > 2.2 || tracking) travel(9, 6, -13, 48, 1);
+    else travel(x / C, y / C, angle, 61, 3.45);
+  }
   function flip() {
+    flight = tracking = undefined;
     manual = true;
     if (reduced.matches) {
       angle += 180;
@@ -283,6 +380,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
     turn = { start: performance.now(), angle };
   }
   function reset() {
+    flight = tracking = undefined;
     turn = undefined;
     manual = true;
     focus.set(9, 0, 6);
@@ -302,6 +400,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
   ) {
     manual = true;
     turn = undefined;
+    flight = tracking = undefined;
     const before = pick(x - dx, y - dy);
     zoom = T.MathUtils.clamp(zoom * scale, 0.58, 10);
     angle += yaw;
@@ -334,7 +433,36 @@ export function createWorld(canvas: HTMLCanvasElement) {
       map = s.mapId;
     }
     const elapsed = (performance.now() - start) / 1000;
-    if (s.selectedTowerType) manual = true;
+    if (s.selectedTowerType || s.command) {
+      manual = true;
+      flight = tracking = undefined;
+    }
+    if (tracking) {
+      const unit =
+        s.enemies.find(
+          e => e.id === tracking && e.alive && !e.dying && !e.reached
+        ) ?? s.alliedUnits.find(u => u.id === tracking && u.alive);
+      if (!unit) travel(9, 6, -13, 48, 1);
+      else if (flight) flight.target.set(unit.x / C, 0, unit.y / C);
+      else {
+        focus.x = unit.x / C;
+        focus.z = unit.y / C;
+        position();
+      }
+    }
+    if (flight) {
+      const f = flight;
+      const u = reduced.matches
+        ? 1
+        : T.MathUtils.clamp((performance.now() - f.start) / 520, 0, 1);
+      const k = u * u * (3 - 2 * u);
+      focus.lerpVectors(f.origin, f.target, k);
+      angle = f.yaw + f.delta * k;
+      tilt = T.MathUtils.lerp(f.pitch, f.endPitch, k);
+      zoom = T.MathUtils.lerp(f.from, f.to, k);
+      position();
+      if (u === 1) flight = undefined;
+    }
     if (turn) {
       const u = Math.min(1, (performance.now() - turn.start) / 530);
       angle = turn.angle + 180 * u * u * (3 - 2 * u);
@@ -393,7 +521,33 @@ export function createWorld(canvas: HTMLCanvasElement) {
     towers.update(s, time, preview);
     sparks.count = 0;
     court.update(s, time, reduced.matches, spark, shine);
-    heroRing.visible = bossRing.visible = spellRing.visible = false;
+    wardRing.visible = false;
+    if (s.ward && s.ward.left > 0) {
+      const { x, y, triggered, left } = s.ward;
+      wardRing.visible = true;
+      wardRing.position.set(x / C, 0.093, y / C);
+      wardRing.material.color.setHex(triggered ? 0xffffff : 0x63faff);
+      for (let i = 0; i < 18; i++) {
+        const theta = (i * Math.PI) / 9;
+        const rise =
+          triggered && !reduced.matches
+            ? ((time * 1.5 + i * 0.37) % 1) * 0.7
+            : 0;
+        spark(
+          x + Math.cos(theta) * C * 1.35,
+          y + Math.sin(theta) * C * 1.35,
+          0.13 + rise,
+          0.055,
+          "#92faff"
+        );
+      }
+      wardRing.material.opacity = Math.min(0.88, left / 900);
+    }
+    targetRing.visible =
+      heroRing.visible =
+      bossRing.visible =
+      spellRing.visible =
+        false;
     for (const a of s.abilities) {
       const u = (a.cooldown - a.currentCooldown) / 1050;
       if (u < 0 || u >= 1 || a.type === "lightningStorm" || reduced.matches)
@@ -514,6 +668,12 @@ export function createWorld(canvas: HTMLCanvasElement) {
         }
       }
       if (!e.alive || e.dying) continue;
+      if (e.id === s.priorityId) {
+        targetRing.visible = true;
+        targetRing.material.color.setHex(0xffca38);
+        targetRing.position.set(e.x / C, 0.095, e.y / C);
+        targetRing.scale.setScalar(e.isBoss ? 1.65 : 1);
+      }
       if (e.isBoss) {
         const cast = s.siegeCast?.id === e.id ? s.siegeCast : null;
         if (cast || (s.exposedId === e.id && s.exposedMs > 0)) {
@@ -733,6 +893,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
     pick,
     gesture,
     flip,
+    zone,
+    landmark,
 
     reset,
     dispose() {
@@ -740,6 +902,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
         foot,
         halo,
         radius,
+        wardRing,
+        targetRing,
         heroRing,
         bossRing,
         spellRing,
