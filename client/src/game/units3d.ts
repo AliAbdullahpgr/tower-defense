@@ -402,6 +402,7 @@ export function makeUnits(gallery = false) {
     for (const mesh of batches) mesh.count = 0;
     for (const enemy of s.enemies) render(enemy, time);
     for (const ally of s.alliedUnits) render(ally, time);
+    if(!gallery && s.waypoints.length)assets.court(s.waypoints[s.waypoints.length-1][1]+.5);
     assets.end();
     for (const mesh of batches) {
       mesh.visible = mesh.count > 0;

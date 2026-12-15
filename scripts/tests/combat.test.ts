@@ -387,3 +387,21 @@ it("applies each guard and speed phase at its threshold", () => {
   fire.hp /= 2;
   expect(bossDamage(fire, false)).toBe(1);
 });
+
+it("infantry rally outside the tower and engage a real enemy", () => {
+  const { engine, state, step } = launch();
+  const [col, row] = [...state.powerSpots][0].split(",").map(Number);
+  expect(engine.placeTower(col, row, "infantry")).toBe(true);
+  for (let i = 0; i < 55; i++) step();
+  const guard = state.alliedUnits[0];
+  expect(guard.type).toBe("soldier");
+  expect(
+    Math.hypot(
+      guard.patrolX - state.towers[0].x,
+      guard.patrolY - state.towers[0].y
+    )
+  ).toBeGreaterThan(30);
+  for (let i = 0; i < 500 && !guard.attackTimer; i++) step();
+  expect(guard.attackTimer).toBeGreaterThan(0);
+  expect(guard.targetId).toBeTruthy();
+});

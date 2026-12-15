@@ -87,7 +87,7 @@ export const bosses = [
   {
     type: "bossTitan",
     name: "Calderon",
-    title: "Magma Titan",
+    title: "Dark Lord of the Cinder Host",
     accent: "#ff974a",
     skill: "Core rupture",
     effect:

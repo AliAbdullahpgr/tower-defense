@@ -21,7 +21,7 @@ import {
   TOWER_DEFINITIONS,
   ENEMY_DEFINITIONS,
 } from "../game/constants";
-import { SFX } from "../game/audio";
+import { SFX, siegeEngine } from "../game/audio";
 import type { Enemy } from "../game/types";
 
 import type { TowerType } from "../game/types";
@@ -49,6 +49,19 @@ export default function GameCanvas({
   const hoverCellRef = useRef<{ col: number; row: number } | null>(null);
   const hoverPosRef = useRef<{ x: number; y: number } | null>(null);
 
+  useEffect(() => {
+    if (state.gameState !== "playing" || typeof AudioContext === "undefined")
+      return;
+    const motor = siegeEngine();
+    const refresh = () =>
+      motor.speed(document.hidden ? 0 : engine.getState().speedMultiplier);
+    refresh();
+    const id = setInterval(refresh, 120);
+    return () => {
+      clearInterval(id);
+      motor.stop();
+    };
+  }, [state.gameState, engine]);
   const canvasWidth = GRID_COLS * CELL_SIZE;
   const canvasHeight = GRID_ROWS * CELL_SIZE;
 
@@ -66,7 +79,8 @@ export default function GameCanvas({
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       const unit = canvasWidth / r.width;
-      const pan = !e.ctrlKey && (e.deltaX !== 0 || e.shiftKey);
+      const pan =
+        !e.ctrlKey && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey);
       view.gesture(
         (e.clientX - r.left) * unit,
         (e.clientY - r.top) * unit,
@@ -75,7 +89,13 @@ export default function GameCanvas({
         pan
           ? 1
           : Math.exp(
-              -e.deltaY * (e.deltaMode ? 0.05 : e.ctrlKey ? 0.009 : 0.0018)
+              Math.max(
+                -0.25,
+                Math.min(
+                  0.25,
+                  -e.deltaY * (e.deltaMode ? 0.05 : e.ctrlKey ? 0.009 : 0.0018)
+                )
+              )
             )
       );
       hoverCellRef.current = null;
@@ -93,6 +113,14 @@ export default function GameCanvas({
         return;
       const key = e.key.toLowerCase();
       if (key === "home") view.reset();
+      else if (["+", "=", "-"].includes(key))
+        view.gesture(
+          canvasWidth / 2,
+          canvasHeight / 2,
+          0,
+          0,
+          key === "-" ? 1 / 1.12 : 1.12
+        );
       else if (key === "f") {
         if (!e.repeat) view.flip();
       } else if (key.startsWith("arrow")) {

@@ -170,8 +170,8 @@ function ResultScreen({
             lineHeight: 1.4,
           }}>
             {win
-              ? `${state.trial ? "Boss defeated" : "All waves cleared"}`
-              : "The line was broken"}
+              ? `${state.trial ? "Boss defeated" : "Calderon has fallen. The King’s Palace stands."}`
+              : "Calderon’s host breached the palace gates."}
           </div>
         </div>
 

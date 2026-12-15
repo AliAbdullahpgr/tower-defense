@@ -136,15 +136,15 @@ export function createKingdom() {
     const end = s.waypoints[s.waypoints.length - 1][1] + 0.5;
     put(
       "building_castle_blue",
-      17.77,
+      19.02,
       end,
-      1.74,
+      3.28,
       -Math.PI / 2,
       0.04,
       "#ffffff",
       true
     );
-    put("flag_blue", 17.12, end + 0.55, 1.08, 0, 0, "#ffffff", true);
+    put("flag_blue", 18.04, end + 0.78, 1.46, 0, 0, "#ffffff", true);
     put(
       "flag_red",
       0.68,

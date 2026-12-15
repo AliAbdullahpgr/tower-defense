@@ -82,7 +82,15 @@ function playNoise(duration: number, volume = 0.08, filterFreq = 800) {
 
 // ── Sound Effects ──
 
+let lastClash = -Infinity;
 export const SFX = {
+  clash: () => {
+    const now=performance.now();
+    if(now-lastClash<95)return;
+    lastClash=now;
+    playTone(826,.09,'triangle',.045,.002,.08,577);
+    playTone(1763,.17,'sine',.024,.002,.15,1630);
+  },
   // Tower attacks
   arrowShoot: () => {
     playTone(800, 0.08, 'sawtooth', 0.08, 0.005, 0.07, 400);
@@ -454,3 +462,29 @@ export const Music = new AmbientMusic();
 // Restore saved audio preferences (browser only — this module is also
 // imported during SSR/prerender where localStorage doesn't exist)
 if (typeof window !== 'undefined') loadAudioSettings();
+
+// Two quiet detuned harmonics follow the simulation speed like a turning winch.
+export function siegeEngine(ctx: BaseAudioContext=getCtx()){
+
+  const gain=ctx.createGain();
+  gain.gain.value=0;
+  gain.connect(ctx.destination);
+  const motors=[1,2.012].map(mult=>{
+    const oscillator=ctx.createOscillator();
+    oscillator.type=mult===1?'triangle':'sine';
+    oscillator.frequency.value=49*mult;
+    oscillator.connect(gain);oscillator.start();
+    return oscillator;
+  });
+  let last=-1;
+  return {speed(value:number){
+    const speed=SFX.muted?0:value;
+    if(speed===last)return;
+    last=speed;
+    gain.gain.setTargetAtTime(speed?.009+.003*speed:0,ctx.currentTime,.09);
+    motors.forEach((motor,i)=>motor.frequency.setTargetAtTime((42+speed*16)*(i?2.012:1),ctx.currentTime,.22));
+  },stop(){
+    gain.gain.setTargetAtTime(0,ctx.currentTime,.025);
+    for(const motor of motors){motor.onended=()=>{motor.disconnect();gain.disconnect()};motor.stop(ctx.currentTime+.14)}
+  }};
+}

@@ -59,7 +59,7 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
     (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   const jitter = () => rand() - 0.5;
   const canvas = document.createElement("canvas");
-  const scale = 96;
+  const scale = surrounding ? 128 : 64;
   canvas.width = W * scale;
   canvas.height = H * scale;
   const c = canvas.getContext("2d")!;
@@ -179,6 +179,44 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
     }
   }
 
+  // Staggered dressed stone, clipped to the same continuous route as the border.
+  const paving = document.createElement("canvas");
+  paving.width = canvas.width;
+  paving.height = canvas.height;
+  const pc = paving.getContext("2d")!;
+  pc.scale(scale, scale);
+  pc.fillStyle = "#856951";
+  pc.fillRect(0, 0, W, H);
+  let stoneSeed = 317;
+  const stoneRand = () =>
+    (stoneSeed = Math.imul(stoneSeed, 16807) >>> 0) / 4294967296;
+  for (let j = 0; j < 96; j++) {
+    const z = j / 8;
+    for (let x = -stoneRand() * 0.22; x < W; ) {
+      const w = 0.145 + stoneRand() * 0.16;
+      pc.fillStyle =
+        "hsl(" +
+        (29 + stoneRand() * 8) +
+        " 32% " +
+        (61 + stoneRand() * 13) +
+        "%)";
+      pc.beginPath();
+      pc.roundRect(x, z, w - 0.009, 0.115, 0.018 + stoneRand() * 0.021);
+      pc.fill();
+      pc.fillStyle = "#ffefc790";
+      pc.fillRect(x + 0.026, z + 0.008, w - 0.062, 0.012);
+      pc.fillStyle = "#5235264a";
+      pc.fillRect(x + 0.021, z + 0.097, w - 0.053, 0.014);
+      x += w;
+    }
+  }
+  pc.globalCompositeOperation = "destination-in";
+  pc.lineWidth = 0.83;
+  pc.lineJoin = "round";
+  pc.stroke(path);
+  c.drawImage(paving, 0, 0, W, H);
+  paving.width = paving.height = 1;
+  trail(0.54, "#e8b97435");
   // Batch the scenery by primitive. The matrix and tint vary per instance.
   const shapes = {
     rock: new THREE.DodecahedronGeometry(1),
@@ -331,7 +369,11 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
         "#766759",
         rand()
       );
-      if (gap) continue;
+      if (
+        gap ||
+        (side === 3 && Math.abs(z - points[points.length - 1][1]) < 1.92)
+      )
+        continue;
       put(
         "rock",
         x,
@@ -446,12 +488,90 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
       );
     }
   }
+  // The palace sits on a fortified spur beyond the last buildable square.
+  const gate = points[points.length - 1][1];
+  put("block", 19, -0.69, gate, 2.2, 1.34, 3.36, "#73645f");
+  put("block", 19, -0.035, gate, 2.2, 0.09, 3.4, "#ccc1a3");
+  for (const side of [-1, 1]) {
+    const z = gate + side * 1.36;
+    put("block", 19, 0.39, z, 1.8, 0.78, 0.24, "#d0bfa0");
+    for (let i = 0; i < 6; i++)
+      put("block", 18.18 + i * 0.31, 0.85, z, 0.16, 0.19, 0.25, "#f4e1c0");
+    for (const x of [18.16, 19.79]) {
+      const h = x > 19 ? 1.68 : 1.15;
+      put("pillar", x, h / 2, z, 0.34, h, 0.34, "#ead8b9");
+      for (const y of [0.12, h - 0.12, h])
+        put("pillar", x, y, z, 0.39, 0.09, 0.39, "#ad9172");
+      put("pine", x, h + 0.4, z, 0.44, 0.82, 0.44, "#305b90");
+      put("jewel", x, h + 0.88, z, 0.06, 0.13, 0.06, "#ffce62");
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        put(
+          "block",
+          x + 0.29 * Math.sin(a),
+          h - 0.34,
+          z + 0.29 * Math.cos(a),
+          0.076,
+          0.235,
+          0.05,
+          "#493633",
+          a
+        );
+        put(
+          "block",
+          x + 0.315 * Math.sin(a),
+          h - 0.34,
+          z + 0.315 * Math.cos(a),
+          0.042,
+          0.186,
+          0.024,
+          "#ffbb58",
+          a,
+          1.75
+        );
+      }
+    }
+  }
+  const lights: number[][] = [];
+  for (const [i, [x, z]] of points.entries()) {
+    if (!i || i === points.length - 1) continue;
+    const dx = Math.sign(points[i - 1][0] + points[i + 1][0] - 2 * x);
+    const dz = Math.sign(points[i - 1][1] + points[i + 1][1] - 2 * z);
+    const px = x - 0.39 * dx,
+      pz = z - 0.39 * dz;
+    put("pillar", px, 0.24, pz, 0.034, 0.48, 0.034, "#513929");
+    put("pillar", px, 0.51, pz, 0.069, 0.14, 0.069, "#ffb549", 0, 2);
+    put("pine", px, 0.633, pz, 0.104, 0.12, 0.104, "#473b33");
+    put("pillar", px, 0.425, pz, 0.086, 0.038, 0.086, "#392f28");
+    halo(px, pz, 0.66, "#ffbd5566");
+    lights.push([px, 0.51, pz]);
+  }
+  group.userData.lamps = lights;
+  const wet = document.createElement("canvas");
+  wet.width = 720;
+  wet.height = 480;
+  const sheen = wet.getContext("2d")!;
+  sheen.scale(40, 40);
+  sheen.fillStyle = "black";
+  sheen.fillRect(0, 0, W, H);
+  sheen.strokeStyle = "#aaa";
+  sheen.lineWidth = 0.8;
+  sheen.lineJoin = "round";
+  sheen.stroke(path);
+  const gloss = new THREE.CanvasTexture(wet);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   const surface = new THREE.Mesh(
     new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2),
-    new THREE.MeshLambertMaterial({ map: texture })
+    new THREE.MeshPhongMaterial({
+      map: texture,
+      bumpMap: texture,
+      bumpScale: 0.022,
+      specular: 0x52493e,
+      specularMap: gloss,
+      shininess: 19,
+    })
   );
   surface.position.set(W / 2, 0, H / 2);
   surface.receiveShadow = true;

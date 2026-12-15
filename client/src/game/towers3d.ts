@@ -210,7 +210,7 @@ function sculpt(type: TowerType, level: number, kit?: Castle, spec?: string) {
   ].includes(type);
   const wood = siege || type === "archer" || type === "beastmaster";
   const wall = wood ? timber : type === "necromancer" ? iron : stone;
-  const h = (siege ? 0.48 : hall ? 0.64 : 0.78) + 0.055 * (level - 1);
+  const h = (siege ? 0.53 : hall ? 0.82 : 1.04) + 0.055 * (level - 1);
   drum(iron, 0.062, 0.485, 0.46, 0.124);
   if (kit) {
     if (layout === "round") {
@@ -253,6 +253,78 @@ function sculpt(type: TowerType, level: number, kit?: Castle, spec?: string) {
     drum(trim, h + 0.021, 0.426, 0.426, 0.042);
     drum(wall, h + 0.066, 0.408, 0.4, 0.058);
   }
+  // Stone courses and projecting timber galleries are merged once per blueprint.
+  const square = layout === "gate" || layout === "gallery" || layout === "keep";
+  const tones = [0x938375, 0xbaa895, 0xd0bfa6, 0xafa18e, 0xc9b396];
+  const count = square ? 4 : 12;
+  const courses = Math.max(2, Math.floor((h - 0.24) / 0.105));
+  const rise = (h - 0.24) / courses;
+  for (let row = 0; row < courses; row++) {
+    for (let i = 0; i < count; i++) {
+      const a = (2 * pi * (i + (square ? 0 : (row % 2) * 0.5))) / count;
+      const r = square ? 0.349 : 0.389 - row * 0.002;
+      const block = (offset: number, width: number, k: number) =>
+        box(
+          tones[(i * 3 + row * 7 + k) % 5],
+          r * Math.sin(a) + offset * Math.cos(a),
+          0.17 + (row + 0.5) * rise,
+          r * Math.cos(a) - offset * Math.sin(a),
+          width,
+          rise - 0.007,
+          0.049,
+          a
+        );
+      if (square) {
+        let x = -0.37;
+        for (const w of row % 2
+          ? [0.12, 0.25, 0.25, 0.12]
+          : [0.24, 0.26, 0.24]) {
+          block(x + w / 2, w - 0.008, Math.round(x * 10) + 5);
+          x += w;
+        }
+      } else block(0, 0.207, 0);
+    }
+  }
+  if (!siege)
+    ring(square ? 4 : 6, square ? 0.38 : 0.407, (x, z, a) => {
+      box(dark, x, h * 0.61, z, 0.087, 0.235, 0.037, a);
+      box(0xffbc62, x * 1.048, h * 0.61, z * 1.048, 0.031, 0.158, 0.012, a);
+      for (const sign of [-1, 1]) {
+        const offset = sign * (square ? 0.292 : 0.139);
+        box(
+          timber,
+          x + Math.cos(a) * offset,
+          h - 0.07,
+          z - Math.sin(a) * offset,
+          0.055,
+          0.17,
+          0.137,
+          a,
+          -0.32
+        );
+      }
+      box(stone, x, h * 0.61 + 0.13, z, 0.135, 0.044, 0.065, a);
+      box(ivory, x, h * 0.61 - 0.13, z, 0.132, 0.035, 0.074, a);
+    });
+  box(dark, 0, 0.297, 0.414, 0.191, 0.28, 0.041);
+  for (let i = -2; i <= 2; i++)
+    box(timber, i * 0.031, 0.29, 0.442, 0.029, 0.235 - 0.008 * i * i, 0.025);
+  for (const y of [0.22, 0.356]) box(iron, 0, y, 0.462, 0.153, 0.019, 0.011);
+  for (let k = 0; k < 9; k++) {
+    const a = (k * pi) / 8;
+    box(
+      tones[k % 5],
+      0.106 * Math.cos(a),
+      0.411 + 0.106 * Math.sin(a),
+      0.423,
+      0.046,
+      0.039,
+      0.063,
+      0,
+      0,
+      a
+    );
+  }
   if (level >= 2) drum(trim, 0.219, 0.383, 0.375, 0.058);
   if (level >= 3)
     ring(4, 0.37, (x, z) => {
@@ -266,6 +338,50 @@ function sculpt(type: TowerType, level: number, kit?: Castle, spec?: string) {
 
   if (hall || type === "archer") {
     const shrine = type === "paladin_shrine";
+    // Paired shutters, projecting joists and a heraldic pennant below the eaves.
+    if (square)
+      ring(4, 0.39, (x, z, a) => {
+        for (const side of [-1, 1]) {
+          const offset = 0.2 * side;
+          box(
+            timber,
+            x + offset * Math.cos(a),
+            h * 0.55,
+            z - offset * Math.sin(a),
+            0.04,
+            h - 0.23,
+            0.057,
+            a
+          );
+          box(
+            timber,
+            x + offset * Math.cos(a),
+            h - 0.18,
+            z - offset * Math.sin(a),
+            0.045,
+            0.27,
+            0.055,
+            a,
+            0,
+            side * 0.65
+          );
+          box(
+            0x3e322d,
+            x + offset * Math.cos(a),
+            h - 0.08,
+            z - offset * Math.sin(a),
+            0.068,
+            0.081,
+            0.197,
+            a
+          );
+        }
+        box(iron, x, h - 0.018, z, 0.76, 0.038, 0.076, a);
+        if (Math.abs(z) < 0.1) {
+          box(hue, x * 1.1, h * 0.53, z, 0.18, 0.3, 0.025, a);
+          box(gold, x * 1.14, h * 0.56, z, 0.075, 0.075, 0.024, a, 0, pi / 4);
+        }
+      });
     const roof = type === "archer" ? h + 0.29 : h + 0.135;
     if (kit && roofModel) {
       if (type === "archer")

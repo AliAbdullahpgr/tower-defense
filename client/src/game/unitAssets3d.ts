@@ -37,13 +37,13 @@ const enemies: Partial<Record<Enemy['type'], Rig>> = {
   bossTitan: ['bosses/Calderon', 0.53],
 };
 const allies: Partial<Record<AlliedUnit['type'], Rig>> = {
-  pikeman: ['Knight', 0.391, 0xa2cbff],
-  soldier: ['Knight', 0.38],
-  hero: ['Barbarian', 0.454],
+  pikeman: ['Knight', 0.305, 0xa2cbff],
+  soldier: ['Knight', 0.29],
+  hero: ['Barbarian', 0.37],
   wolf: ['UltWolf', 0.212, 0x92dfff],
   skeleton: ['Skeleton_Rogue', 0.4, 0x76dfff],
-  archer: ['Rogue_Hooded', 0.416],
-  paladin: ['Knight', 0.457, 0xffdd89],
+  archer: ['Rogue_Hooded', 0.31],
+  paladin: ['Knight', 0.348, 0xffdd89],
   golem: ['CutCyclops', 0.467, 0x78ccff],
 };
 
@@ -66,6 +66,7 @@ function freeAsset(gltf: GLTF) {
 
 function createActor(asset: GLTF, rig: Rig, type: string) {
   const model = clone(asset.scene);
+  let cadence=0;
   const group = new THREE.Group();
   group.add(model);
   model.scale.setScalar(rig[1]);
@@ -113,6 +114,13 @@ function createActor(asset: GLTF, rig: Rig, type: string) {
     if (pike.includes(node)) return;
     node.frustumCulled = false;
     const source = node.material as THREE.MeshStandardMaterial;
+    if((type==='soldier'||type==='pikeman'||type==='paladin')&&node.name==='Knight_Cape'){
+      const cloth=new THREE.MeshStandardMaterial({color:type==='paladin'?0xf8db8c:type==='pikeman'?0x237b86:0x224b94,side:THREE.DoubleSide});
+      cloth.userData.owned=true;
+      materials.set(cloth,cloth.clone());
+      node.material=materials.get(cloth)!;
+      return;
+    }
     if (!materials.has(source)) materials.set(source, source.clone());
     node.material = materials.get(source)!;
   });
@@ -145,6 +153,7 @@ function createActor(asset: GLTF, rig: Rig, type: string) {
     attackLeft = 0;
   function pose(u: Enemy | AlliedUnit, root: THREE.Object3D, tint: THREE.Color, blend: number, dt: number, road: Array<[number,number]>, time: number) {
     const e = 'isBoss' in u ? u : null;
+    if(!cadence)cadence=.93+(Array.from(u.id).reduce((n,c)=>n+c.charCodeAt(0),0)%15)/100;
     group.position.copy(root.position);
     group.rotation.set(0, root.rotation.y, e?.dying ? root.rotation.z : 0);
     group.scale.copy(root.scale);
@@ -183,7 +192,13 @@ function createActor(asset: GLTF, rig: Rig, type: string) {
           : next === idle
             ? 1
             : Math.min(1.65, Math.max(0.5, u.speed * (next === run ? 0.6 : 1)));
-      mixer.update(dt * rate);
+      mixer.update(dt * rate * (authored||attacking?1:cadence));
+      if(!e){
+        const lunge=Math.sin(Math.PI*attackLeft/.45);
+        group.rotation.x=.16*lunge;
+        group.position.x+=Math.sin(group.rotation.y)*lunge*.08;
+        group.position.z+=Math.cos(group.rotation.y)*lunge*.08;
+      }
     }
     if (effects && e) effects.update(e);
     if (serpent && e) serpent.update(e,road,time);
@@ -199,7 +214,7 @@ function createActor(asset: GLTF, rig: Rig, type: string) {
       (piece.material as THREE.Material).dispose();
     }
     for (const skeleton of skeletons) skeleton.dispose();
-    for (const m of materials.values()) m.dispose();
+    for (const [original,m] of materials) {m.dispose();if(original.userData.owned)original.dispose();}
   }
   return { group, pose, dispose, seen: false };
 }
@@ -224,7 +239,7 @@ export function makeUnitAssets(parent: THREE.Group) {
         if (!disposed) console.warn('Using procedural model for ' + name, error);
       });
   }
-  request('CubGoblin');
+  request('Mage');request('Knight');request('Rogue_Hooded');request('CubGoblin');
   request('CutDemon');
   function warmup(type: Enemy['type']){
     const rig=enemies[type];
@@ -254,6 +269,21 @@ export function makeUnitAssets(parent: THREE.Group) {
     actor.pose(u, root, tint, blend, dt, road, previous);
     return true;
   }
+  // The court herald keeps watch between the two gate towers.
+  let herald:THREE.Object3D|undefined,heraldMixer:THREE.AnimationMixer|undefined;
+  function court(z:number){
+    const asset=assets.get('Mage');
+    if(!asset)return;
+    if(!herald){
+      herald=clone(asset.scene);herald.scale.setScalar(.325);
+      herald.rotation.y=-Math.PI*.58;
+      heraldMixer=new THREE.AnimationMixer(herald);
+      const idle=asset.animations.find(a=>a.name==='Idle');
+      if(idle)heraldMixer.clipAction(idle).play();
+      parent.add(herald);
+    }
+    herald.position.set(18.1,.02,z-.74);heraldMixer?.update(dt);
+  }
   function end() {
     for (const [id, actor] of actors)
       if (!actor.seen) {
@@ -263,10 +293,13 @@ export function makeUnitAssets(parent: THREE.Group) {
   }
   function dispose() {
     disposed = true;
+    heraldMixer?.stopAllAction();
+    herald?.traverse(obj=>{if(obj instanceof THREE.SkinnedMesh)obj.skeleton.dispose()});
+    herald?.removeFromParent();
     for (const actor of actors.values()) actor.dispose();
     actors.clear();
     for (const asset of assets.values()) if (asset) freeAsset(asset);
     assets.clear();
   }
-  return { begin, draw, end, dispose, warmup };
+  return { begin, draw, end, dispose, warmup,court };
 }

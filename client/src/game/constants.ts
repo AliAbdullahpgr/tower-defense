@@ -672,7 +672,7 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     isBoss: true,
   },
   bossTitan: {
-    type: 'bossTitan', name: 'Colossal Titan',
+    type: 'bossTitan', name: 'Calderon, Lord of Cinders',
     hp: 5000, speed: 0.4, reward: 500, damage: 25, size: 52,
     color: '#FF4500', emoji: '👹',
     description: 'BOSS: A colossal final boss with massive horns and glowing magma cracks.',

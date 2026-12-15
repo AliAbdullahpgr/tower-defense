@@ -48,6 +48,13 @@ export function createWorld(canvas: HTMLCanvasElement) {
   // Project into logical HUD pixels independently of the GPU drawing buffer.
   let expandX = 1,
     expandY = 1;
+  let resolution = 1,
+    lastSample = 0,
+    frames = 0,
+    slow = 0,
+    fast = 0,
+    shadowFrame = 0;
+  const stats = new URLSearchParams(location.search).has("fps");
   function resize() {
     const w = canvas.clientWidth || W,
       h = canvas.clientHeight || H;
@@ -58,13 +65,15 @@ export function createWorld(canvas: HTMLCanvasElement) {
       expandX = w / (canvas.parentElement!.clientWidth || w);
       expandY = h / (canvas.parentElement!.clientHeight || h);
     }
-    const density = Math.min(window.devicePixelRatio, 1.5, 1920 / w, 1440 / h);
+    const density =
+      resolution * Math.min(window.devicePixelRatio, 1.35, 1800 / w, 1350 / h);
     renderer.setSize(Math.round(w * density), Math.round(h * density), false);
   }
   resize();
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
   if (!alpha) scene.background = new T.Color(0xbce3eb);
@@ -135,7 +144,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
     toBolt = new T.Vector3(),
     axis = new T.Vector3();
   scene.add(flash, bolts);
-  if (!alpha) scene.fog = new T.FogExp2(0xc6e6ef, 0.008);
+
   const sun = new T.DirectionalLight(0xffefd0, 2.15);
   sun.target.position.set(9, 0, 6);
   sun.position.set(0, 15, 12);
@@ -151,6 +160,46 @@ export function createWorld(canvas: HTMLCanvasElement) {
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.normalBias = 0.018;
   sun.shadow.bias = -0.0003;
+  const glowGeometry = new T.BufferGeometry();
+  const centers = new T.BufferAttribute(new Float32Array(512 * 3), 3);
+  const hues = new T.BufferAttribute(new Float32Array(512 * 3), 3);
+  glowGeometry.setAttribute("position", centers);
+  glowGeometry.setAttribute("color", hues);
+  const glow = new T.Points(
+    glowGeometry,
+    new T.ShaderMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      uniforms: { pixels: { value: 1 } },
+      vertexShader: `uniform float pixels; varying vec3 tint; void main(){
+      tint=color;vec4 p=modelViewMatrix*vec4(position,1.);
+      gl_Position=projectionMatrix*p;gl_PointSize=clamp(pixels/-p.z,3.,158.);
+    }`,
+      fragmentShader: `varying vec3 tint;void main(){float d=length(gl_PointCoord-.5)*2.;
+      float a=max(0.,1.-d);gl_FragColor=vec4(tint,a*a*.64+pow(a,9.)*.35);}`,
+    })
+  );
+  glow.frustumCulled = false;
+  scene.add(glow);
+  let lamps = 0;
+  function shine(
+    x: number,
+    y: number,
+    z: number,
+    hex: number,
+    intensity: number
+  ) {
+    if (lamps >= centers.count) return;
+    centers.setXYZ(lamps, x, y, z);
+    color.setHex(hex).multiplyScalar(intensity);
+    hues.setXYZ(lamps++, color.r, color.g, color.b);
+  }
+  const mist = new T.FogExp2(0xd3e7ec, 0.008);
+  if (!alpha) scene.fog = mist;
+  const sunset = new T.Color(0xffae68),
+    noon = new T.Color(0xfff0d9);
   const kingdom = createKingdom();
   scene.add(kingdom.group);
   const units = makeUnits(),
@@ -191,7 +240,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
     // Solve for the closest dolly distance that frames every map corner.
     const tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
     let distance = 0;
-    for (const x of [-9.45, 9.45])
+    for (const x of [-9.45, 11.32])
       for (const z of [-6.45, 6.45]) {
         const across = x * Math.cos(a) - z * Math.sin(a),
           forward = x * Math.sin(a) + z * Math.cos(a);
@@ -202,7 +251,10 @@ export function createWorld(canvas: HTMLCanvasElement) {
           depth + Math.abs(forward * Math.cos(b)) / tan
         );
       }
-    camera.position.setFromSphericalCoords(distance / zoom, b, a).add(focus);
+    camera.position
+      .setFromSphericalCoords(distance / Math.min(zoom, 5.6), b, a)
+      .add(focus);
+    camera.zoom = Math.max(1, zoom / 5.6);
     camera.lookAt(focus);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -245,9 +297,9 @@ export function createWorld(canvas: HTMLCanvasElement) {
     manual = true;
     turn = undefined;
     const before = pick(x - dx, y - dy);
-    zoom = T.MathUtils.clamp(zoom * scale, 0.58, 4.2);
+    zoom = T.MathUtils.clamp(zoom * scale, 0.58, 10);
     angle += yaw;
-    tilt = T.MathUtils.clamp(tilt + pitch, 10, 65);
+    tilt = T.MathUtils.clamp(tilt + pitch, 9, 73);
     position();
     const after = pick(x, y);
     focus.x = T.MathUtils.clamp(focus.x + (before.x - after.x) / C, -4, 22);
@@ -297,6 +349,39 @@ export function createWorld(canvas: HTMLCanvasElement) {
       position();
     }
     time += (dt * s.speedMultiplier) / 1000;
+    const dusk =
+      alpha || reduced.matches ? 0 : 0.5 - 0.5 * Math.cos(elapsed * 0.083);
+    sun.color.copy(noon).lerp(sunset, dusk * 0.78);
+    sun.intensity = 2.22 - dusk * 0.86;
+    mist.density = 0.006 + dusk * 0.006;
+    if (!alpha)
+      (scene.background as T.Color).setHex(0xbce3eb).lerp(sunset, 0.34 * dusk);
+    lamps = 0;
+    for (const [x, y, z] of land?.userData.lamps ?? [])
+      shine(
+        x,
+        y + 0.015,
+        z + 0.045,
+        0xffb344,
+        1.2 + dusk + 0.15 * Math.sin(elapsed * 7 + x)
+      );
+    for (const tower of s.towers) {
+      const x = tower.col + 0.5,
+        z = tower.row + 0.5;
+      shine(x, 0.37, z + 0.5, 0xffc05f, 0.65 + dusk);
+      if (tower.attackAnim > 0)
+        shine(x, 1.27, z, 0xffdc83, 1.7 * tower.attackAnim);
+    }
+    for (const sign of [-1, 1]) {
+      shine(0.4, 0.88, s.waypoints[0][1] + 0.5 + sign * 0.56, 0xff4c28, 1.6);
+      shine(
+        17.6,
+        0.88,
+        s.waypoints[s.waypoints.length - 1][1] + 0.5 + sign * 0.56,
+        0x64edff,
+        1.6
+      );
+    }
     kingdom.update(s);
     units.update(s, time);
     towers.update(s, time, preview);
@@ -315,6 +400,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
         (1 - f) * (target?.isFlying ? 1 : 0.38) +
         Math.sin(f * Math.PI) * (p.type === "boulder" ? 1.5 : 0.32);
       spark(p.x, p.y, h, p.size / 82, "#fffbd5");
+      shine(p.x / C, h + 0.04, p.y / C, 0xffbc50, 1.4);
       for (let i = 1; i <= 5; i++)
         spark(
           p.x - ((i * dx) / distance) * 3,
@@ -333,6 +419,22 @@ export function createWorld(canvas: HTMLCanvasElement) {
         p.color
       );
     // Motes above charged tiles remain visible when a turret occupies the socket.
+    for (const a of s.alliedUnits) {
+      const u = (a.attackCooldown - a.attackTimer) / 205;
+      if (u < 0 || u > 1 || !a.targetId) continue;
+      const target = s.enemies.find(e => e.id === a.targetId);
+      if (!target) continue;
+      for (let i = 0; i < 6; i++) {
+        const theta = i * 2.4;
+        spark(
+          target.x + Math.cos(theta) * u * C * 0.27,
+          target.y + Math.sin(theta) * u * C * 0.27,
+          0.24 + Math.sin(u * 2.8) * 0.19,
+          0.043 * (1 - u),
+          "#ffe589"
+        );
+      }
+    }
     for (const cell of s.powerSpots) {
       const [col, row] = cell.split(",").map(Number);
       const busy = s.towerCells.has(cell);
@@ -454,9 +556,44 @@ export function createWorld(canvas: HTMLCanvasElement) {
     if (sparks.instanceColor) sparks.instanceColor.needsUpdate = true;
     wideCamera.copy(camera);
     wideCamera.aspect = (camera.aspect * expandX) / expandY;
-    wideCamera.zoom = 1 / expandY;
+    wideCamera.zoom = camera.zoom / expandY;
     wideCamera.updateProjectionMatrix();
-    clouds.position.x = 4 * Math.sin(performance.now() * 0.000055);
+    if (!reduced.matches) {
+      clouds.position.x = 6 * Math.sin(elapsed * 0.054);
+      clouds.position.z = 1.7 * Math.cos(elapsed * 0.074);
+      clouds.scale.y = 1 + 0.08 * Math.sin(elapsed * 0.17);
+    }
+    glowGeometry.setDrawRange(0, lamps);
+    centers.needsUpdate = hues.needsUpdate = true;
+    glow.material.uniforms.pixels.value =
+      canvas.height * wideCamera.projectionMatrix.elements[5] * 0.47;
+    renderer.shadowMap.needsUpdate =
+      shadowFrame++ % (resolution < 0.9 ? 4 : 2) === 0;
+    const now = performance.now();
+    if (!lastSample || now - lastSample > 3500) {
+      lastSample = now;
+      frames = 0;
+    }
+    frames++;
+    if (!alpha && now - lastSample >= 1500) {
+      const fps = (frames * 1000) / (now - lastSample);
+      if (stats) canvas.setAttribute("aria-label", Math.round(fps) + " fps");
+      slow = fps < 49 ? slow + 1 : 0;
+      fast = fps > 57 ? fast + 1 : 0;
+      const next =
+        slow >= 1
+          ? Math.max(0.65, resolution - 0.12)
+          : fast >= 4
+            ? Math.min(1, resolution + 0.06)
+            : resolution;
+      if (resolution !== next) {
+        resolution = next;
+        resize();
+        fast = slow = 0;
+      }
+      frames = 0;
+      lastSample = now;
+    }
     renderer.render(scene, wideCamera);
     ctx.save();
     for (const e of [...s.enemies, ...s.alliedUnits]) {
@@ -494,6 +631,15 @@ export function createWorld(canvas: HTMLCanvasElement) {
     ctx.restore();
     drawWaveAnnouncement(ctx, s);
     drawBossBar(ctx, s);
+    if (stats && !alpha) {
+      ctx.save();
+      ctx.font = "bold 19px monospace";
+      ctx.fillStyle = "#102531";
+      ctx.fillRect(0, 0, 102, 30);
+      ctx.fillStyle = "white";
+      ctx.fillText(canvas.getAttribute("aria-label") ?? "FPS", 8, 22);
+      ctx.restore();
+    }
   }
   return {
     render,
@@ -508,6 +654,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
         circle.geometry.dispose();
         circle.material.dispose();
       }
+      glowGeometry.dispose();
+      glow.material.dispose();
       bolts.geometry.dispose();
       bolts.material.dispose();
       bolts.dispose();

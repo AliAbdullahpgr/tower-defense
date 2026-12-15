@@ -427,7 +427,11 @@ function PlayTab({
         <div className="caption">
           <div>
             <h2>{MAP_LABELS[selectedMap].name}</h2>
-            <p>{MAP_LABELS[selectedMap].desc}</p>
+            <p>
+              Calderon has broken the mountain gates. Hold{" "}
+              {MAP_LABELS[selectedMap].name} and keep his legions from the
+              King’s Palace.
+            </p>
           </div>
           <span
             aria-label={
@@ -969,7 +973,7 @@ function HowToPlayTab() {
         "Choose a tower in the bottom dock or use a shortcut (1–0, Q–Y)",
         "Tap open ground to build, or drag a tower from the dock. Escape cancels placement.",
         "Drag sideways to orbit, or up and down to tilt. Drag half a screen or press F to see the opposite side.",
-        "Pan with two fingers, Shift-drag or right-drag. Pinch or scroll to zoom. Double-tap or press Home to reset.",
+        "Pan with two fingers, Shift-drag or right-drag. Pinch, scroll or use + and − to zoom. Double-tap or press Home to reset.",
         "Press Send Wave or wait for auto-start",
       ],
     },

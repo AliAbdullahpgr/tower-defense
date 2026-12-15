@@ -372,9 +372,17 @@ export class GameEngine {
 
     // Wave announcement banner
     const isBossWave = this.isBossWave(s.stats.wave);
-    const announcementText = isBossWave
+    const siege: Record<number, string> = {
+      1: "Wave 1 · Hold the King’s Road",
+      5: "Wave 5 · Calderon has found the pass",
+      10: "Wave 10 · The outer watch has fallen",
+      16: "Wave 16 · The palace bells call for aid",
+      22: "Wave 22 · The serpent guards the dark lord",
+      23: "Wave 23 · Calderon stands at the gates"
+    };
+    const announcementText = (!s.trial && siege[s.stats.wave]) || (isBossWave
       ? `BOSS WAVE ${s.stats.wave}!`
-      : `Wave ${s.stats.wave} Incoming!`;
+      : `Wave ${s.stats.wave} Incoming!`);
     this.showAnnouncement(announcementText, isBossWave ? 3000 : 2200);
     SFX.waveStart();
 
@@ -1196,6 +1204,22 @@ export class GameEngine {
     const s = stats[unitType];
     const lvlBonus = 1 + (tower.level - 1) * 0.4;
 
+    // Reserve nearby road squares so idle troops stand watch outside the barracks.
+    const posts = this.state.alliedUnits.filter(a => a.alive && a.towerId === tower.id);
+    let patrolX = tower.x, patrolY = tower.y, best = Infinity;
+    for (const key of this.state.pathCells) {
+      const [col,row] = key.split(',').map(Number);
+      const x = (col+.5)*CELL_SIZE, y = (row+.5)*CELL_SIZE;
+      const distance = Math.hypot(x-tower.x, y-tower.y);
+      if (distance > Math.max(1.5,tower.range)*CELL_SIZE) continue;
+      const score = distance + (posts.some(a=> Math.hypot(x-a.patrolX,y-a.patrolY)<CELL_SIZE*.55) ? 5*CELL_SIZE : 0);
+      if (score < best) { best=score; patrolX=x; patrolY=y; }
+    }
+    if (best === Infinity) {
+      const angle=posts.length*2.4;
+      patrolX+=Math.sin(angle)*CELL_SIZE*.74;
+      patrolY+=Math.cos(angle)*CELL_SIZE*.74;
+    }
     const unit: AlliedUnit = {
       id: nanoid(),
       towerId: tower.id,
@@ -1214,8 +1238,7 @@ export class GameEngine {
       walkCycle: Math.random(),
       facingLeft: false,
       moveAngle: 0,
-      patrolX: tower.x,
-      patrolY: tower.y,
+      patrolX, patrolY,
       patrolRadius: tower.range * CELL_SIZE * 0.8,
       returning: false,
     };
@@ -1242,6 +1265,7 @@ export class GameEngine {
         if (d < nearestDist) { nearestDist = d; nearestEnemy = enemy; }
       }
 
+      unit.targetId = nearestEnemy?.id ?? null;
       if (nearestEnemy) {
         // Move toward enemy
         const dx = nearestEnemy.x - unit.x;
@@ -1260,8 +1284,9 @@ export class GameEngine {
           unit.attackTimer -= dt;
           if (unit.attackTimer <= 0) {
             unit.attackTimer = unit.attackCooldown;
+            if(unit.type==="soldier"||unit.type==="pikeman"||unit.type==="paladin")SFX.clash();
             this.dealDamage(nearestEnemy, unit.damage, 'physical', undefined, unit.type);
-            this.addFloatingText(nearestEnemy.x, nearestEnemy.y - 25, `-${unit.damage}`, '#FFA726');
+
           }
         }
         unit.returning = false;
@@ -1270,8 +1295,8 @@ export class GameEngine {
         const dx = unit.patrolX - unit.x;
         const dy = unit.patrolY - unit.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist > 20) {
-          const moveSpeed = unit.speed * CELL_SIZE * (dt / 1000);
+        if (dist > 3) {
+          const moveSpeed = Math.min(dist,unit.speed * CELL_SIZE * (dt / 1000));
           unit.x += (dx / dist) * moveSpeed;
           unit.y += (dy / dist) * moveSpeed;
           unit.walkCycle = (unit.walkCycle + dt / 500) % 1;
