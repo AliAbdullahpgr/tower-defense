@@ -154,7 +154,7 @@ export default function TowerShop({
           <strong>{TOWER_DEFINITIONS[hover].name}</strong>
           <span>{TOWER_DEFINITIONS[hover].description}</span>
           <b>
-            {TOWER_DEFINITIONS[hover].damage} DMG ·{" "}
+            {TOWER_DEFINITIONS[hover].isAirCapable?"Air + ground":"Ground"} · {TOWER_DEFINITIONS[hover].damage} DMG ·{" "}
             {TOWER_DEFINITIONS[hover].range} range
           </b>
         </div>
@@ -176,7 +176,7 @@ export default function TowerShop({
       {!hint &&
         !hover &&
         !selected &&
-        !tower &&
+        !tower && !state.command &&
         state.activeSynergies.length > 0 && (
           <div className="build-hint">
             {state.activeSynergies.map(s => (
@@ -194,12 +194,11 @@ export default function TowerShop({
               {tower.name} · Lv {tower.level}
             </strong>
             <small>
-              {tower.damage} DMG · {tower.range.toFixed(1)} RNG ·{" "}
-              {tower.fireRate.toFixed(1)} SPD{" "}
+              {tower.spawnsUnits?`${tower.maxUnits} troops · ${tower.range.toFixed(1)} rally range`:`${tower.damage} DMG · ${tower.range.toFixed(1)} RNG · ${tower.fireRate.toFixed(1)} SPD`}
               {tower.powerBonus > 0 ? "· +25% power" : ""}
             </small>
           </div>
-          <label>
+          {tower.spawnsUnits?<button className="upgrade" onClick={()=>engine.command(tower.id)}>Rally</button>:<label>
             Target{" "}
             <select
               value={tower.targetingMode}
@@ -216,7 +215,7 @@ export default function TowerShop({
                 </option>
               ))}
             </select>
-          </label>
+          </label>}
           {tower.level < 3 ? (
             <button
               className="upgrade"
@@ -354,7 +353,7 @@ export default function TowerShop({
                 >
                   <kbd>{TOWER_HOTKEY_MAP[type]}</kbd>
                   <span className="tower-art" style={art(type)} />
-                  <span>{names[types.indexOf(type)]}</span>
+                  <span>{names[types.indexOf(type)]}{d.isAirCapable&&state.nextWavePreview.some(g=>g.type==="flyer")&&<sup title="Hits flying enemies"> ✦</sup>}</span>
                   <b>
                     <img src="/art/gold.svg" width="16" height="16" alt="" />
                     {d.cost}

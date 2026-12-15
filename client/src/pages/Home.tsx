@@ -18,6 +18,8 @@ import AchievementToast, {
   type ToastItem,
 } from "../components/AchievementToast";
 import { checkAchievements } from "../game/achievements";
+import Rewards from "../components/Rewards";
+import FieldOrders from "../components/FieldOrders";
 import { Music, SFX } from "../game/audio";
 
 // Singleton engine to avoid re-creation issues
@@ -157,6 +159,11 @@ export default function Home() {
       )
         return;
 
+      const current=engineRef.current?.getState();
+      if(current?.rewards.length)return;
+      if(current?.gameState==="playing" && !current.trial && e.key.toLowerCase()==="h" && !e.repeat && !e.ctrlKey&&!e.altKey&&!e.metaKey){
+        engineRef.current?.command("royal-guard");return;
+      }
       if (e.key === "Escape") {
         if (showSettings) {
           setShowSettings(false);
@@ -261,6 +268,7 @@ export default function Home() {
             engine={engineRef.current}
             state={gameState}
           />
+          {gs==="playing" && !gameState.rewards.length && <FieldOrders state={gameState} engine={engineRef.current}/>}
           {/* Overlay for victory/defeat/pause */}
           {gs !== "playing" && (
             <div style={{ position: "absolute", inset: 0, zIndex: 10 }}>
@@ -281,6 +289,7 @@ export default function Home() {
         state={gameState}
         engine={engineRef.current}
       />
+      {gameState.rewards.length>0&&<Rewards state={gameState} choose={id=>engineRef.current?.chooseReward(id)}/>}
       {/* Achievement unlock toasts */}
       <AchievementToast toasts={toasts} />
 

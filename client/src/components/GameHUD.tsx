@@ -88,8 +88,8 @@ export default function GameHUD({
           {waveInProgress
             ? state.enemies.filter(e => e.alive).length +
               state.spawnQueue.length +
-              " remaining"
-            : upcoming || "Prepare defenses"}
+              " remaining"+(state.enemies.some(e=>e.isFlying&&e.alive)?" · Airborne":"")
+            : state.nextWavePreview.some(g=>g.type==="flyer")?"Wyverns · Build Mage or Frost":upcoming || "Prepare defenses"}
         </span>
       </div>
       <nav className="controls">
@@ -97,7 +97,7 @@ export default function GameHUD({
           {([1, 2, 4] as const).map(v => (
             <button
               key={v}
-              aria-pressed={v === speedMultiplier}
+              aria-pressed={v === (state.siegeCast?1:speedMultiplier)}
               onClick={() => engine.setSpeed(v)}
             >
               {v}×

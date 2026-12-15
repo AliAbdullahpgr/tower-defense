@@ -171,7 +171,7 @@ function ResultScreen({
           }}>
             {win
               ? `${state.trial ? "Boss defeated" : "Calderon has fallen. The King’s Palace stands."}`
-              : "Calderon’s host breached the palace gates."}
+              : state.breach?`${state.breach.name} broke through. Palace losses · ${Object.entries(state.losses).map(([name,n])=>name+" −"+n).join(" · ")}`:"Calderon’s host breached the palace gates."}
           </div>
         </div>
 

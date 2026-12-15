@@ -2,6 +2,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { GameEngineState } from "./engine";
 import type { MapId } from "./types";
+import { palaceDamage } from "./court3d";
 
 // Coordinates use tile units. Each entry describes a miniature scene around a landmark.
 const kits = {
@@ -63,6 +64,7 @@ export const settlements: Record<MapId, Site[]> = {
     ["camp", 12, 7],
     ["farm", 17, 8],
   ],
+  starfall: [["camp",1,5],["peak",5,1],["village",6,8],["ruins",10,4],["peak",15,9]],
   gauntlet: [
     ["camp", 1, 3],
     ["peak", 4, 7],
@@ -163,6 +165,7 @@ export function createKingdom() {
     const rand = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
     const colors = {
       serpentine: "#e5ffbf",
+      starfall: "#cfafff",
       gauntlet: "#a7eaff",
       maze: "#ff9c67",
       spiral: "#83ffe2",
@@ -221,7 +224,9 @@ export function createKingdom() {
   }
   function update(s: GameEngineState) {
     if (!source) return;
-    const key = s.mapId + ":" + Array.from(s.towerCells).join(";");
+    const damage = palaceDamage(s);
+    const key =
+      s.mapId + ":" + damage + ":" + Array.from(s.towerCells).join(";");
     if (key === previous) return;
     if (!previous.startsWith(s.mapId + ":")) {
       for (const { mesh } of batches) mesh.dispose();
@@ -234,6 +239,13 @@ export function createKingdom() {
       mesh.count = 0;
       for (const item of items)
         if (!s.towerCells.has(item.cell)) {
+          if (mesh.name === "building_castle_blue") {
+            item.tint.setRGB(
+              1 - damage * 0.48,
+              1 - damage * 0.74,
+              1 - damage * 0.81
+            );
+          }
           mesh.setMatrixAt(mesh.count, item.matrix);
           mesh.setColorAt(mesh.count++, item.tint);
         }

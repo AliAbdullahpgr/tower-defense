@@ -91,7 +91,7 @@ async function loadCastle() {
 
 // Bake the masonry separately from the moving crown. All copies of a given
 // design share these two vertex-colored geometries.
-function sculpt(type: TowerType, level: number, kit?: Castle, spec?: string) {
+function sculpt(type: TowerType, level: number, kit?: Castle, spec?: string, royal=false) {
   const pieces: THREE.BufferGeometry[] = [];
   const hue = (spec && specColors[spec]) || hues[type],
     trim = level >= 2 ? gold : silver;
@@ -210,6 +210,12 @@ function sculpt(type: TowerType, level: number, kit?: Castle, spec?: string) {
   ].includes(type);
   const wood = siege || type === "archer" || type === "beastmaster";
   const wall = wood ? timber : type === "necromancer" ? iron : stone;
+  if(royal){
+    drum(gold,0.59,0.018,0.018,1.18,-0.38,0.34);
+    box(0x334da1,-0.55,1.02,0.34,0.34,0.22,0.021);
+    box(gold,-0.55,1.02,0.34,0.075,0.16,0.026);
+    gem(gold,-0.38,1.2,0.34,0.045);
+  }
   const h = (siege ? 0.53 : hall ? 0.82 : 1.04) + 0.055 * (level - 1);
   drum(iron, 0.062, 0.485, 0.46, 0.124);
   if (kit) {
@@ -588,13 +594,14 @@ export function makeTowers() {
     preview?: { col: number; row: number; valid: boolean }
   ) {
     const now = performance.now();
+    const royal=s.unlockedRank>=2;
     const type = s.selectedTowerType;
     if (held) held.visible = false;
     if (type && preview) {
-      const key = type + "1" + (kit ? ":castle" : "");
+      const key = type + "1" + (kit ? ":castle" : "")+(royal?":royal":"");
       if (!held || heldKey !== key) {
         if (held) group.remove(held);
-        const model = models.get(key) ?? sculpt(type, 1, kit);
+        const model = models.get(key) ?? sculpt(type, 1, kit,undefined,royal);
         models.set(key, model);
         held = mesh(model.base);
         held.material = glass;
@@ -624,10 +631,10 @@ export function makeTowers() {
       }
     for (const t of s.towers) {
       const key =
-        t.type + t.level + (t.specialization ?? "") + (kit ? ":castle" : "");
+        t.type + t.level + (t.specialization ?? "") + (kit ? ":castle" : "")+(royal?":royal":"");
       let model = models.get(key);
       if (!model) {
-        model = sculpt(t.type, t.level, kit, t.specialization);
+        model = sculpt(t.type, t.level, kit, t.specialization,royal);
         models.set(key, model);
       }
       let item = live.get(t.id);

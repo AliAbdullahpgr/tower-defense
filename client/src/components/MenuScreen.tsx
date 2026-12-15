@@ -1,7 +1,9 @@
+import {loadRank,prefersRanger} from "../game/rewards";
 import { Castle, Swords, Map as MapIcon, Check, Shield } from "lucide-react";
 import { createInitialState } from "../game/engine";
 import { createWorld } from "../game/world3d";
 import type { BossType } from "../game/bosses";
+import { Legacy } from "./Rewards";
 import BossGallery from "./BossGallery";
 // ============================================================
 // Fantasy Tower Defense — Menu Screen (Full Overhaul)
@@ -178,6 +180,7 @@ const MAP_LABELS: Record<MapId, { name: string; desc: string; color: string }> =
       desc: "A complex maze with many turns",
       color: "#a78bfa",
     },
+    starfall:{name:"Starfall Keep",desc:"Twin switchbacks in the high pass",color:"#9378cc"},
     gauntlet: {
       name: "Gauntlet Run",
       desc: "A long straight gauntlet",
@@ -415,6 +418,8 @@ function PlayTab({
   setSelectedDifficulty: (d: Difficulty) => void;
   onStart: () => void;
 }) {
+  const [rank]=useState(loadRank);
+  const [ranger,setRanger]=useState(prefersRanger);
   return (
     <motion.div
       className="campaign"
@@ -432,6 +437,8 @@ function PlayTab({
               {MAP_LABELS[selectedMap].name} and keep his legions from the
               King’s Palace.
             </p>
+            <Legacy/>
+
           </div>
           <span
             aria-label={
@@ -450,10 +457,13 @@ function PlayTab({
         </div>
       </section>
       <section className="campaign-options">
+{rank>0&&<button className="map-option" onClick={()=>{
+              try{localStorage.setItem("kingdom.commander",ranger?"captain":"ranger");setRanger(!ranger)}catch{}
+            }}>{ranger?"Ranger · targets air":"Captain · blocks ground"} ⇄</button>}
         <h3>
           <MapIcon size={16} /> Battlefield
         </h3>
-        {(Object.keys(MAP_LABELS) as MapId[]).map(id => (
+        {(Object.keys(MAP_LABELS) as MapId[]).filter(id=>id!=="starfall"||rank>=3).map(id => (
           <button
             className="map-option"
             key={id}
@@ -974,6 +984,9 @@ function HowToPlayTab() {
         "Tap open ground to build, or drag a tower from the dock. Escape cancels placement.",
         "Drag sideways to orbit, or up and down to tilt. Drag half a screen or press F to see the opposite side.",
         "Pan with two fingers, Shift-drag or right-drag. Pinch, scroll or use + and − to zoom. Double-tap or press Home to reset.",
+        "Press H or select Captain, then tap the road to send your captain there. Select a barracks and Rally to move its troops.",
+        "Use Freeze or Storm during a boss charge to interrupt it and deal 55% more damage.",
+        "Choose a reward after each wave. Rushing stacks waves and saves their rewards until the road is clear.",
         "Press Send Wave or wait for auto-start",
       ],
     },

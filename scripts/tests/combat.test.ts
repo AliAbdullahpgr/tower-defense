@@ -67,6 +67,7 @@ it.each(Object.keys(TOWER_DEFINITIONS) as TowerType[])(
       for (let i = 0; i < 100 && state.waveInProgress; i++) step();
       expect(state.stats.wavesSurvived).toBe(1);
     }
+    if(state.rewards.length)engine.chooseReward(state.rewards[0].id);
     const gold = state.stats.gold;
     expect(engine.placeTower(0, 5, type)).toBe(false);
     expect(engine.placeTower(1, 4, type)).toBe(true);
@@ -86,11 +87,12 @@ it.each(Object.keys(TOWER_DEFINITIONS) as TowerType[])(
     if (def.spawnsUnits) expect(spawned).toBe(true);
     if (def.fireRate > 0) expect(shot).toBe(true);
     expect(hit).toBe(true);
+    if(state.rewards.length)engine.chooseReward(state.rewards[0].id);
     const balance = state.stats.gold;
     expect(engine.sellTower(tower.id)).toBe(true);
     expect(state.stats.gold).toBe(balance + tower.sellValue);
     expect(engine.canPlaceTower(1, 4)).toBe(true);
-    expect(state.alliedUnits).toHaveLength(0);
+    expect(state.alliedUnits.filter(u=>u.towerId===tower.id)).toHaveLength(0);
   }
 );
 
@@ -99,7 +101,10 @@ it("pauses, resumes and loses an undefended run", () => {
   engine.pauseGame();
   expect(scheduled()).toBe(false);
   engine.pauseGame();
-  for (let n = 0; n < 10000 && state.gameState === "playing"; n++) step();
+  for (let n = 0; n < 10000 && state.gameState === "playing"; n++) {
+    if(state.rewards.length)engine.chooseReward(state.rewards[0].id);
+    step();
+  }
   expect(state.gameState).toBe("defeat");
   expect(scheduled()).toBe(false);
 });
@@ -142,6 +147,7 @@ function play(
     frame < 120000 && state.gameState === "playing";
     frame++
   ) {
+    if(state.rewards.length)engine.chooseReward(state.rewards[0].id);
     if (!state.waveInProgress) {
       if (
         endless &&
@@ -270,6 +276,7 @@ it.each(Object.keys(ENEMY_DEFINITIONS) as EnemyType[])(
     for (const type of Object.keys(TOWER_DEFINITIONS) as TowerType[]) {
       const { engine, state, step } = launch();
       const def = TOWER_DEFINITIONS[type];
+      state.alliedUnits=[]; // Isolate the tower from the captain in this damage matrix.
       state.stats.gold = def.cost;
       expect(engine.placeTower(2, 4, type)).toBe(true);
       engine.startNextWave();
@@ -393,7 +400,7 @@ it("infantry rally outside the tower and engage a real enemy", () => {
   const [col, row] = [...state.powerSpots][0].split(",").map(Number);
   expect(engine.placeTower(col, row, "infantry")).toBe(true);
   for (let i = 0; i < 55; i++) step();
-  const guard = state.alliedUnits[0];
+  const guard = state.alliedUnits.find(u=>u.type==="soldier")!;
   expect(guard.type).toBe("soldier");
   expect(
     Math.hypot(
@@ -404,4 +411,59 @@ it("infantry rally outside the tower and engage a real enemy", () => {
   for (let i = 0; i < 500 && !guard.attackTimer; i++) step();
   expect(guard.attackTimer).toBeGreaterThan(0);
   expect(guard.targetId).toBeTruthy();
+});
+
+it('protects the reward pause and grants one choice for each rushed wave',()=>{
+  const {engine,state,step}=launch();
+  engine.startNextWave();engine.sendNextWaveDuringWave();
+  state.spawnQueue=[];step();
+  expect(state.pendingWaves).toBe(2);
+  expect(new Set(state.rewards.map(r=>r.id)).size).toBe(3);
+  const timer=state.waveCountdown;
+  engine.startNextWave();step();
+  expect(state.waveCountdown).toBe(timer);
+  expect(engine.chooseReward('fake')).toBe(false);
+  for(let i=0;i<2;i++)expect(engine.chooseReward(state.rewards[0].id)).toBe(true);
+  expect(state.rewards).toHaveLength(0);
+  expect(engine.chooseReward('gold')).toBe(false);
+  step();expect(state.waveCountdown).toBeLessThan(timer);
+});
+it('breaks the charge with Storm, opening a damage window',()=>{
+ const {engine,state,step}=launch();
+ engine.startNextWave();
+ state.spawnQueue=[{type:'bossDragon',delay:0,timer:0}];
+ for(let i=0;i<80&&!state.siegeCast;i++)step();
+ expect(state.siegeCast?.id).toBe(state.enemies[0].id);
+ engine.activateAbility('lightningStorm');
+ expect(state.siegeCast).toBeNull();expect(state.exposedMs).toBeGreaterThan(0);
+ for(let i=0;i<150;i++)step();
+ expect(state.exposedMs).toBe(0);
+});
+it('names the gate attacker and limits repairs',()=>{
+ const {engine,state,step}=launch();
+ engine.startNextWave();state.spawnQueue=[{type:'flyer',delay:0,timer:0}];step();
+ state.enemies[0].pathIndex=state.waypoints.length-1;step();
+ expect(state.breach).toMatchObject({name:'Wyvern',damage:4});
+ engine.repair();engine.repair();
+ expect(state.stats.lives).toBe(19);expect(state.stats.gold).toBe(100);
+});
+
+it('reduces gate damage for a wounded boss',()=>{
+ const {engine,state,step}=launch();
+ engine.startNextWave();state.spawnQueue=[{type:'bossDragon',delay:0,timer:0}];step();
+ const dragon=state.enemies[0];
+ dragon.hp=dragon.maxHp/2;
+ dragon.pathIndex=state.waypoints.length-1;step();
+ expect(state.breach?.damage).toBe(Math.ceil(dragon.damage/2));
+});
+it('counts prep and combat as a single repair and mend window',()=>{
+ const {engine,state}=launch();
+ state.stats.lives=10;
+ state.unlockedRank=2;
+ const hero=state.alliedUnits[0];
+ hero.hp=10;
+ engine.mend();engine.repair();
+ engine.startNextWave();engine.mend();engine.repair();
+ expect(hero.hp).toBe(70);
+ expect(state.stats.lives).toBe(13);
 });

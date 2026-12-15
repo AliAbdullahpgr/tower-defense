@@ -83,6 +83,7 @@ function playNoise(duration: number, volume = 0.08, filterFreq = 800) {
 // ── Sound Effects ──
 
 let lastClash = -Infinity;
+let lastBell = -Infinity;
 export const SFX = {
   clash: () => {
     const now=performance.now();
@@ -149,8 +150,16 @@ export const SFX = {
   },
 
   enemyReachEnd: () => {
-    playTone(300, 0.15, 'sine', 0.15, 0.01, 0.12, 150);
-    playTone(200, 0.2, 'sine', 0.1, 0.01, 0.18, 100);
+    const now = performance.now();
+    if (now - lastBell < 425) return;
+    lastBell = now;
+    playNoise(0.32, 0.25, 540);
+    playTone(132, 0.46, 'sine', 0.21, 0.004, 0.2, 37);
+    // Bronze bell partials, including a slightly detuned pair for beating.
+    for (const [hz, seconds, gain] of [
+      [174, 2.4, 0.08], [349, 2.1, 0.09], [351, 1.7, 0.055],
+      [418, 1.45, 0.045], [705, 1, 0.04], [1082, 0.48, 0.03],
+    ]) playTone(hz, seconds, 'sine', gain, 0.008);
   },
 
   // UI events

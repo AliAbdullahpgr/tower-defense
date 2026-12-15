@@ -15,6 +15,8 @@ import {
   getPathCells, MAP_CONFIGS, ABILITY_DEFINITIONS, DIFFICULTY_MULTIPLIERS,
   TOWER_SPECIALIZATIONS
 } from './constants';
+import { createGuard, updateGuards, blocked, order } from './guards';
+import { prefersRanger, rollRewards, claimReward, applyTowerBoons, loadRank, type Reward } from './rewards';
 import { SFX } from './audio';
 
 const PHYSICAL_PROJECTILES = ['arrow', 'cannonball', 'bolt', 'boulder'];
@@ -22,6 +24,23 @@ const ARMOR_PHYSICAL_RESIST = 0.7; // armored enemies take 30% physical damage
 
 export interface GameEngineState {
   trial?: BossType;
+  rewards: Reward[];
+  unlockedRank: number;
+  boons: Record<string,number>;
+  rallies: Record<string,{x:number;y:number}>;
+  guardReturnMs:number;
+  command: string|null;
+  orderError:string;
+  breach:{name:string;damage:number;left:number}|null;
+  losses:Record<string,number>;
+  siegeCast:{id:string;left:number;total:number}|null;
+  exposedMs:number;
+  exposedId:string|null;
+  ranger:boolean;
+  healWave:number;
+  waveLosses:Record<string,number>;
+  repairWave:number;
+  pendingWaves:number;
   enemies: Enemy[];
   towers: Tower[];
   projectiles: Projectile[];
@@ -72,6 +91,8 @@ export function createInitialState(mapId: MapId = 'serpentine', difficulty: Diff
     (mapConfig.powerSpots || []).map(([c, r]) => `${c},${r}`)
   );
   return {
+    rewards:[],unlockedRank:0,boons:{},rallies:{},guardReturnMs:0,command:null,orderError:"",
+    breach:null,losses:{},siegeCast:null,exposedMs:0,exposedId:null,ranger:false,healWave:-1,waveLosses:{},repairWave:-1,pendingWaves:0,
     enemies: [],
     towers: [],
     projectiles: [],
@@ -152,6 +173,8 @@ export class GameEngine {
   private uiNotifyTimer: number = 0;
   private lastShotSfxAt: number = 0;
   private lastDeathSfxAt: number = 0;
+  private charged=new Set<string>();
+  private sprint:{id:string;left:number}|null=null;
 
   constructor(onStateChange: (state: GameEngineState) => void) {
     this.state = createInitialState();
@@ -172,7 +195,13 @@ export class GameEngine {
     cancelAnimationFrame(this.animFrameId);
     this.state = createInitialState(mapId, difficulty);
     this.state.gameState = 'playing';
-    this.state.waveCountdown = 3000;
+    this.state.waveCountdown = 5500;
+    this.charged.clear();this.sprint=null;
+    if(!trial){
+      this.state.unlockedRank=loadRank();
+      this.state.ranger=this.state.unlockedRank>0 && prefersRanger();
+      createGuard(this.state);
+    }
     if(trial){
       this.state.trial=trial;
       const wave=WAVE_CONFIGS.find(w=>w.bossType===trial)!.waveNumber;
@@ -188,7 +217,83 @@ export class GameEngine {
     this.loop(this.lastTime);
   }
 
+  chooseReward(id:string){
+    const s=this.state;
+    if(s.gameState!=='playing'||!s.rewards.length||!s.rewards.some(r=>r.id===id)||!claimReward(s,id))return false;
+    s.rewards=[];
+    s.pendingWaves=Math.max(0,s.pendingWaves-1);
+    if(s.pendingWaves)s.rewards=rollRewards(s);
+    this.lastTime=performance.now();
+    this.notify();
+    return true;
+  }
+  command(group:string|null){
+    const s=this.state;
+    if(s.gameState!=='playing'||s.rewards.length)return;
+    s.command=s.command===group?null:group;
+    s.selectedTowerId=null;s.selectedTowerType=null;s.orderError="";
+    this.notify();
+  }
+  moveGuard(x:number,y:number){
+    const s=this.state;
+    if(!s.command||s.gameState!=='playing'||s.rewards.length)return;
+    if(order(s,s.command,x,y)){
+      s.command=null;s.orderError="";SFX.towerPlace();
+      this.addFloatingText(x,y,"Rally!","#c5f7ff");
+    }else s.orderError="Choose a closer rally point";
+    this.notify();
+  }
+  mend(){
+    const s=this.state;
+    if(s.unlockedRank<2||s.gameState!=='playing'||s.rewards.length||s.healWave===orderWave(s)||!s.alliedUnits.some(u=>u.id==='captain'&&u.alive))return;
+    for(const u of s.alliedUnits)if(u.alive&&u.hp<u.maxHp){
+      this.addFloatingText(u.x,u.y,'+'+Math.min(60,Math.ceil(u.maxHp-u.hp)),'#84ffbd',1);
+      u.hp=Math.min(u.hp+60,u.maxHp);
+      s.healWave=orderWave(s);
+    }
+    this.notify();
+  }
+  repair(){
+    const s=this.state,cap=DIFFICULTY_MULTIPLIERS[s.difficulty].lives;
+    if(s.trial||s.stats.gold<100||s.stats.lives>=cap||s.repairWave===orderWave(s)||s.gameState!=='playing'||s.rewards.length)return;
+    s.stats.gold-=100;s.stats.lives=Math.min(cap,s.stats.lives+3);s.repairWave=orderWave(s);
+    SFX.towerUpgrade();this.notify();
+  }
+  private breachGate(enemy:Enemy){
+    const s=this.state;
+    enemy.reached=true;enemy.alive=false;
+    const name=bossInfo(enemy.type)?.name??ENEMY_DEFINITIONS[enemy.type].name;
+    // Wounding a boss protects the gate even if the final hit falls short.
+    const impact=enemy.isBoss?Math.ceil(enemy.damage*Math.max(0.25,enemy.hp/enemy.maxHp)):enemy.damage;
+    const damage=Math.min(s.stats.lives,impact);
+    s.stats.lives-=damage;
+    s.waveLosses[name]=(s.waveLosses[name]??0)+damage;
+    s.losses[name]=(s.losses[name]??0)+damage;
+    s.breach={name,damage:damage+(s.breach?.name===name?s.breach.damage:0),left:3200};
+    this.triggerScreenShake(8,400);
+    SFX.enemyReachEnd();
+    this.addFloatingText(enemy.x,enemy.y,"−"+damage+" lives","#ffac82",1.35);
+    if(!s.stats.lives){s.gameState="defeat";SFX.defeat()}
+  }
+  private updateCharge(dt:number){
+    const s=this.state;
+    s.exposedMs=Math.max(0,s.exposedMs-dt);
+    if(this.sprint && (this.sprint.left-=dt)<=0)this.sprint=null;
+    const boss=s.enemies.find(e=>e.isBoss&&e.alive&&!e.dying&&!e.reached);
+    if(!boss){s.siegeCast=null;return}
+    if(s.siegeCast?.id!==boss.id)s.siegeCast=null;
+    if(s.siegeCast){
+      s.siegeCast.left-=dt;
+      if(s.siegeCast.left<=0){
+        this.sprint={id:boss.id,left:2700};s.siegeCast=null;
+        this.addFloatingText(boss.x,boss.y,"Charge!","#ffaf55",1.3);
+      }
+    }else if(!boss.frozen && !this.charged.has(boss.id) && (boss.bossTime??0)>2100){
+      this.charged.add(boss.id);s.siegeCast={id:boss.id,total:3600,left:3600};
+    }
+  }
   pauseGame() {
+    if(this.state.rewards.length)return;
     if (this.state.gameState === 'playing') {
       this.state.gameState = 'paused';
       cancelAnimationFrame(this.animFrameId);
@@ -209,11 +314,16 @@ export class GameEngine {
 
   private loop(timestamp: number) {
     const rawDt = Math.min(timestamp - this.lastTime, 50);
-    const dt = rawDt * (this.state.speedMultiplier || 1);
+    const speed=this.state.siegeCast?1:this.state.speedMultiplier || 1;
+    const dt=rawDt*speed;
     this.lastTime = timestamp;
     if (this.state.gameState === 'playing') {
+      if(this.state.rewards.length){
+        this.animFrameId=requestAnimationFrame(t=>this.loop(t));return;
+      }
+      if(this.state.breach && (this.state.breach.left-=rawDt)<=0)this.state.breach=null;
       this.update(dt);
-      if (this.renderCallback) this.renderCallback(this.state, rawDt);
+      if (this.renderCallback) this.renderCallback(this.state,dt/this.state.speedMultiplier);
       // The canvas redraws every frame via renderCallback; React UI (HUD/shop)
       // only needs periodic updates — notifying at 60fps re-renders the whole tree.
       this.uiNotifyTimer -= rawDt;
@@ -229,10 +339,12 @@ export class GameEngine {
 
   private update(dt: number) {
     this.updateWave(dt);
+    if(this.state.rewards.length||this.state.gameState!=='playing')return;
+    this.updateCharge(dt);
     this.updateEnemies(dt);
     this.updateTowers(dt);
     this.updateProjectiles(dt);
-    this.updateAlliedUnits(dt);
+    updateGuards(this.state,dt,(enemy,damage,unit)=>this.dealDamage(enemy,Math.round(damage*(1+.25*(this.state.boons.guard??0))),'physical',undefined,unit.type));
     this.updateAbilities(dt);
     this.updateFloatingTexts(dt);
     this.updateParticles(dt);
@@ -321,6 +433,7 @@ export class GameEngine {
     if (s.waveInProgress && s.spawnQueue.length === 0 && s.enemies.length === 0) {
       s.waveInProgress = false;
       s.bossActive = false;
+      const cleared=s.stats.wave-s.stats.wavesSurvived;
       s.stats.wavesSurvived = s.stats.wave;
 
       if(s.trial){s.gameState='victory';SFX.victory();return;}
@@ -329,12 +442,13 @@ export class GameEngine {
       if (waveConfig) {
         // Interest system: +2% of current gold per wave (capped)
         const interest = Math.min(Math.floor(s.stats.gold * 0.02), 75);
-        const totalReward = waveConfig.reward + interest;
+        let totalReward=interest;
+        for(let i=0;i<cleared;i++)totalReward+=this.getWaveConfigFor(s.stats.wave-i).reward;
         const goldGain = s.goldRushActive ? totalReward * 2 : totalReward;
         s.stats.gold += goldGain;
         s.stats.goldEarned += goldGain;
         if (interest > 0) this.addFloatingText(540, 80, `+${interest}g interest`, '#F4C842');
-        this.addFloatingText(540, 50, `+${waveConfig.reward}g Wave Bonus`, '#FFD700', 1.4);
+        this.addFloatingText(540, 50, `+${totalReward-interest}g Wave Bonus`, '#FFD700', 1.4);
         SFX.waveComplete();
       }
 
@@ -345,11 +459,16 @@ export class GameEngine {
         return;
       }
 
-      s.waveCountdown = this.isBossWave(s.stats.wave + 1) ? 6500 : 8000;
+      s.waveCountdown = this.isBossWave(s.stats.wave + 1) ? 5500 : 3500;
       if (this.isBossWave(s.stats.wave + 1)) {
         this.showAnnouncement(`WARNING - BOSS APPROACHING`, 2200);
       }
       this.updateNextWavePreview();
+      s.command=null;s.selectedTowerId=null;s.selectedTowerType=null;
+      s.pendingWaves=cleared;
+      s.rewards=rollRewards(s);
+      this.uiNotifyTimer=0;
+      return;
     }
 
     // Countdown to next wave
@@ -363,9 +482,10 @@ export class GameEngine {
 
   startNextWave() {
     const s = this.state;
-    if (s.gameState!=='playing' || s.waveInProgress) return;
+    if (s.gameState!=='playing' || s.waveInProgress || s.rewards.length) return;
     if (!s.endlessMode && s.stats.wave >= WAVE_CONFIGS.length) return;
 
+    s.waveLosses={};
     s.stats.wave++;
     s.waveInProgress = true;
     s.waveCountdown = 0;
@@ -406,7 +526,7 @@ export class GameEngine {
   /** Stack the next wave on top of the current one (enemies added to existing spawn queue). */
   sendNextWaveDuringWave() {
     const s = this.state;
-    if(s.trial)return;
+    if(!this.canSendNextWave())return;
     // Must be actively playing with a wave in progress
     if (s.gameState !== 'playing' || !s.waveInProgress) return;
 
@@ -711,23 +831,10 @@ export class GameEngine {
 
       // Movement
       const waypoints = s.waypoints;
-      const currentWP = waypoints[enemy.pathIndex];
-      const nextWP = waypoints[enemy.pathIndex + 1];
-      if (!nextWP) {
-        enemy.reached = true;
-        enemy.alive = false;
-        s.stats.lives -= enemy.damage;
-        this.triggerScreenShake(8, 400);
-        SFX.enemyReachEnd();
-        this.addFloatingText(currentWP[0] * CELL_SIZE, currentWP[1] * CELL_SIZE, `-${enemy.damage}❤️`, '#FF4444', 1.3);
-        if (s.stats.lives <= 0) {
-          s.stats.lives = 0;
-          s.gameState = 'defeat';
-          SFX.defeat();
-        }
-        continue;
-      }
 
+      const nextWP = waypoints[enemy.pathIndex + 1];
+      if (!nextWP) {this.breachGate(enemy);if(!s.stats.lives)return;continue;}
+      if(blocked(s,enemy))continue;
       const targetX = nextWP[0] * CELL_SIZE + CELL_SIZE / 2;
       const targetY = nextWP[1] * CELL_SIZE + CELL_SIZE / 2;
       const dx = targetX - enemy.x;
@@ -735,23 +842,16 @@ export class GameEngine {
       const dist = Math.sqrt(dx * dx + dy * dy);
       const stride = enemy.isBoss && bossPhase(enemy)==='Ghost stride'
         ? enemy.baseSpeed : enemy.speed * enemy.slowFactor;
-      const moveSpeed = stride * (enemy.isBoss?bossPace(enemy):1) * CELL_SIZE * (dt / 1000);
+      const pace=s.siegeCast?.id===enemy.id?.25:this.sprint?.id===enemy.id?1.9:1;
+      const moveSpeed = stride * pace * (enemy.isBoss?bossPace(enemy):1) * CELL_SIZE * (dt / 1000);
 
       if (dist <= moveSpeed) {
         enemy.x = targetX;
         enemy.y = targetY;
         enemy.pathIndex++;
         if (enemy.pathIndex >= waypoints.length - 1) {
-          enemy.reached = true;
-          enemy.alive = false;
-          s.stats.lives -= enemy.damage;
-          this.triggerScreenShake(8, 400);
-          SFX.enemyReachEnd();
-          if (s.stats.lives <= 0) {
-            s.stats.lives = 0;
-            s.gameState = 'defeat';
-            SFX.defeat();
-          }
+          this.breachGate(enemy);
+          if(!s.stats.lives)return;
         }
       } else {
         enemy.x += (dx / dist) * moveSpeed;
@@ -1149,6 +1249,7 @@ export class GameEngine {
     }
 
     if(enemy.isBoss)damage*=bossDamage(enemy,PHYSICAL_PROJECTILES.includes(projType));
+    if(this.state.exposedId===enemy.id&&this.state.exposedMs>0)damage*=1.55;
     // Apply tower synergy bonus from the actual firing tower
     const synergyMult = this.getSynergyMultiplier(sourceTower, enemy);
     damage *= synergyMult;
@@ -1247,71 +1348,6 @@ export class GameEngine {
     else SFX.allySpawn();
   }
 
-  private updateAlliedUnits(dt: number) {
-    for (const unit of this.state.alliedUnits) {
-      if (!unit.alive) continue;
-
-      // Summons follow their source tower's targeting rules.
-      const source = this.state.towers.find(t => t.id === unit.towerId);
-      const canHitAir = source && TOWER_DEFINITIONS[source.type].isAirCapable;
-      let nearestEnemy: Enemy | null = null;
-      let nearestDist = unit.patrolRadius + 60;
-      for (const enemy of this.state.enemies) {
-        if (!enemy.alive || enemy.dying || enemy.reached) continue;
-        if (enemy.isTunneling || (enemy.isFlying && !canHitAir)) continue;
-        const dx = enemy.x - unit.x;
-        const dy = enemy.y - unit.y;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        if (d < nearestDist) { nearestDist = d; nearestEnemy = enemy; }
-      }
-
-      unit.targetId = nearestEnemy?.id ?? null;
-      if (nearestEnemy) {
-        // Move toward enemy
-        const dx = nearestEnemy.x - unit.x;
-        const dy = nearestEnemy.y - unit.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        unit.facingLeft = dx < 0;
-        unit.moveAngle = Math.atan2(dy, dx) * (180 / Math.PI);
-        unit.walkCycle = (unit.walkCycle + dt / 400) % 1;
-
-        if (dist > unit.range) {
-          const moveSpeed = unit.speed * CELL_SIZE * (dt / 1000);
-          unit.x += (dx / dist) * moveSpeed;
-          unit.y += (dy / dist) * moveSpeed;
-        } else {
-          // Attack
-          unit.attackTimer -= dt;
-          if (unit.attackTimer <= 0) {
-            unit.attackTimer = unit.attackCooldown;
-            if(unit.type==="soldier"||unit.type==="pikeman"||unit.type==="paladin")SFX.clash();
-            this.dealDamage(nearestEnemy, unit.damage, 'physical', undefined, unit.type);
-
-          }
-        }
-        unit.returning = false;
-      } else {
-        // Return to patrol position
-        const dx = unit.patrolX - unit.x;
-        const dy = unit.patrolY - unit.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist > 3) {
-          const moveSpeed = Math.min(dist,unit.speed * CELL_SIZE * (dt / 1000));
-          unit.x += (dx / dist) * moveSpeed;
-          unit.y += (dy / dist) * moveSpeed;
-          unit.walkCycle = (unit.walkCycle + dt / 500) % 1;
-          unit.facingLeft = dx < 0;
-          unit.moveAngle = Math.atan2(dy, dx) * (180 / Math.PI);
-          unit.returning = true;
-        }
-      }
-    }
-  }
-
-  // ============================================================
-  // ACTIVE ABILITIES
-  // ============================================================
-
   private updateAbilities(dt: number) {
     for (const ability of this.state.abilities) {
       if (ability.currentCooldown > 0) ability.currentCooldown -= dt;
@@ -1329,7 +1365,12 @@ export class GameEngine {
 
   activateAbility(type: string) {
     const ability = this.state.abilities.find(a => a.type === type);
-    if (!ability || ability.currentCooldown > 0) return;
+    if (!ability || ability.currentCooldown > 0 || this.state.rewards.length || this.state.gameState!=="playing") return;
+    const s=this.state;
+    if(s.siegeCast && (type==="freezeWave"||type==="lightningStorm")){
+      s.exposedId=s.siegeCast.id;s.exposedMs=5400;s.siegeCast=null;
+      this.showAnnouncement("Charge broken · +55% damage",1700);
+    }
 
     ability.currentCooldown = ability.cooldown;
     ability.active = ability.duration > 0;
@@ -1513,6 +1554,7 @@ export class GameEngine {
   }
 
   placeTower(col: number, row: number, type: TowerType): boolean {
+    if(this.state.rewards.length || this.state.gameState!=='playing')return false;
     const def = TOWER_DEFINITIONS[type];
     if (!def) return false;
     if (this.state.stats.gold < def.cost) return false;
@@ -1552,6 +1594,7 @@ export class GameEngine {
       spriteVariant: undefined,
     };
 
+    applyTowerBoons(this.state,tower);
     this.state.towers.push(tower);
     this.state.towerCells.add(key);
     this.state.stats.gold -= def.cost;
@@ -1568,6 +1611,7 @@ export class GameEngine {
   }
 
   upgradeTower(towerId: string): boolean {
+    if(this.state.rewards.length || this.state.gameState!=='playing')return false;
     const tower = this.state.towers.find(t => t.id === towerId);
     if (!tower || tower.level >= 3 || this.state.stats.gold < tower.upgradeCost) return false;
 
@@ -1587,6 +1631,7 @@ export class GameEngine {
 
   /** At level 3, choose one of two specialization paths (level 4). */
   specializeTower(towerId: string, specId: string): boolean {
+    if(this.state.rewards.length || this.state.gameState!=='playing')return false;
     const tower = this.state.towers.find(t => t.id === towerId);
     if (!tower || tower.level !== 3 || tower.specialization) return false;
     const options = TOWER_SPECIALIZATIONS[tower.type];
@@ -1617,11 +1662,13 @@ export class GameEngine {
   }
 
   sellTower(towerId: string): boolean {
+    if(this.state.rewards.length || this.state.gameState!=='playing')return false;
     const tower = this.state.towers.find(t => t.id === towerId);
     if (!tower) return false;
     this.state.stats.gold += tower.sellValue;
     this.addFloatingText(tower.x, tower.y - 30, `+${tower.sellValue}g`, '#F4C842');
     this.state.towers = this.state.towers.filter(t => t.id !== towerId);
+    delete this.state.rallies[towerId];
     this.state.towerCells.delete(`${tower.col},${tower.row}`);
     // Remove allied units from this tower
     this.state.alliedUnits = this.state.alliedUnits.filter(u => u.towerId !== towerId);
@@ -1667,12 +1714,14 @@ export class GameEngine {
   }
 
   selectTowerType(type: TowerType | null) {
+    this.state.command=null;
     this.state.selectedTowerType = type;
     this.state.selectedTowerId = null;
     this.notify();
   }
 
   selectTower(towerId: string | null) {
+    this.state.command=null;
     this.state.selectedTowerId = towerId;
     this.state.selectedTowerType = null;
     this.notify();
@@ -1691,3 +1740,5 @@ export class GameEngine {
     this.onStateChange({ ...this.state });
   }
 }
+
+export function orderWave(s:GameEngineState){return s.stats.wave+Number(!s.waveInProgress)}

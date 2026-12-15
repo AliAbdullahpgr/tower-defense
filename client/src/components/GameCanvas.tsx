@@ -54,7 +54,7 @@ export default function GameCanvas({
       return;
     const motor = siegeEngine();
     const refresh = () =>
-      motor.speed(document.hidden ? 0 : engine.getState().speedMultiplier);
+      motor.speed(document.hidden||engine.getState().rewards.length ? 0 : engine.getState().siegeCast?1:engine.getState().speedMultiplier);
     refresh();
     const id = setInterval(refresh, 120);
     return () => {
@@ -176,6 +176,25 @@ export default function GameCanvas({
         ctx.restore();
       }
 
+      const command=engineState.command;
+      if(view&&command){
+        const tower=engineState.towers.find(t=>t.id===command);
+        ctx.save();
+        if(tower){
+          ctx.beginPath();
+          for(let i=0;i<=80;i++){
+            const a=i*Math.PI/40,r=tower.range*CELL_SIZE;
+            const p=view.project(tower.x+r*Math.cos(a),tower.y+r*Math.sin(a),.07);
+            ctx.lineTo(p.x,p.y);
+          }
+          ctx.fillStyle="#fff4a219";ctx.strokeStyle="#fff1a4";ctx.lineWidth=3;ctx.fill();ctx.stroke();
+        }
+        if(cell){
+          const p=view.project((cell.col+.5)*CELL_SIZE,(cell.row+.5)*CELL_SIZE,.08);
+          ctx.strokeStyle="#fff5a3";ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(p.x,p.y,20,12,0,0,Math.PI*2);ctx.stroke();
+        }
+        ctx.restore();
+      }
       // Draw enemy hover tooltip
       if (hoverPosRef.current && !engineState.selectedTowerType) {
         const hovered = findHoveredEnemy(
@@ -238,6 +257,7 @@ export default function GameCanvas({
       const cell = getCellFromEvent(e);
       if (!cell) return;
 
+      if(engine.getState().command){engine.moveGuard(cell.x,cell.y);handleMouseLeave();return;}
       if (state.selectedTowerType) {
         const placed = engine.placeTower(
           cell.col,
@@ -316,7 +336,7 @@ export default function GameCanvas({
     const timer = setTimeout(() => setBlocked(false), 1200);
     return () => clearTimeout(timer);
   }, [blocked]);
-  const cursor = state.selectedTowerType ? "crosshair" : "grab";
+  const cursor = state.selectedTowerType || state.command ? "crosshair" : "grab";
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(false);
   const lastTap = useRef({ x: 0, y: 0, t: -1000 });
@@ -392,6 +412,7 @@ export default function GameCanvas({
       onLostPointerCapture={e => fingers.current.delete(e.pointerId)}
       onPointerUp={e => {
         if (!fingers.current.delete(e.pointerId) || moved.current) return;
+        if(engine.getState().command){lastTap.current.t=-1000;handleClick(e);return;}
         const prev = lastTap.current,
           t = performance.now();
         if (

@@ -1,5 +1,6 @@
 import { bossInfo, bossPhase } from "./bosses";
 import { createKingdom } from "./kingdom";
+import { createCourt } from "./court3d";
 import * as T from "three";
 import { terrain3d } from "./terrain3d";
 import { makeTowers } from "./towers3d";
@@ -128,6 +129,9 @@ export function createWorld(canvas: HTMLCanvasElement) {
     return mesh;
   }
   const radius = ring(0.987, 1, 0.91),
+    heroRing = ring(0.39, 0.455, 0.99),
+    bossRing = ring(0.94, 1, 0.98),
+    spellRing = ring(0.965, 1, 0.82),
     halo = ring(0, 1, 0.105),
     foot = ring(0.44, 0.51, 0.96);
   const flash = new T.PointLight(0xa7ecff, 0, 18);
@@ -201,6 +205,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
   const sunset = new T.Color(0xffae68),
     noon = new T.Color(0xfff0d9);
   const kingdom = createKingdom();
+  const court = createCourt();
+  scene.add(court.mesh);
   scene.add(kingdom.group);
   const units = makeUnits(),
     towers = makeTowers();
@@ -386,6 +392,34 @@ export function createWorld(canvas: HTMLCanvasElement) {
     units.update(s, time);
     towers.update(s, time, preview);
     sparks.count = 0;
+    court.update(s, time, reduced.matches, spark, shine);
+    heroRing.visible = bossRing.visible = spellRing.visible = false;
+    for (const a of s.abilities) {
+      const u = (a.cooldown - a.currentCooldown) / 1050;
+      if (u < 0 || u >= 1 || a.type === "lightningStorm" || reduced.matches)
+        continue;
+      const frost = a.type === "freezeWave";
+      const tint = frost ? "#85faff" : "#ffda53";
+      const r = 0.5 + 12 * u;
+      spellRing.visible = true;
+      spellRing.material.color.set(tint);
+      spellRing.material.opacity = 0.78 * (1 - u * u);
+      spellRing.position.set(9, 0.072, 6);
+      spellRing.scale.setScalar(r);
+      for (let i = 0; i < 100; i++) {
+        const theta = (Math.PI * 2 * i) / 100;
+        const x = 9 + Math.cos(theta) * r,
+          z = 6 + Math.sin(theta) * r;
+        if (x < 0 || z < 0 || x > 18 || z > 12) continue;
+        spark(
+          x * C,
+          z * C,
+          0.14 + 0.35 * Math.abs(Math.sin(theta * 8)),
+          0.095 * (1 - u),
+          tint
+        );
+      }
+    }
     for (const p of s.projectiles) {
       const from = s.towers.find(t => t.id === p.towerId);
       const target = s.enemies.find(e => e.id === p.targetId);
@@ -420,6 +454,21 @@ export function createWorld(canvas: HTMLCanvasElement) {
       );
     // Motes above charged tiles remain visible when a turret occupies the socket.
     for (const a of s.alliedUnits) {
+      if (a.alive && a.towerId === "royal-guard") {
+        heroRing.visible = true;
+        heroRing.position.set(a.x / C, 0.077, a.y / C);
+        heroRing.material.color.setHex(0xffde56);
+        for (let i = 0; i < 4; i++) {
+          const theta = (i * Math.PI) / 2 + (reduced.matches ? 0 : time * 0.92);
+          spark(
+            a.x + C * 0.47 * Math.cos(theta),
+            a.y + C * 0.47 * Math.sin(theta),
+            0.105,
+            0.079,
+            "#fff4aa"
+          );
+        }
+      }
       const u = (a.attackCooldown - a.attackTimer) / 205;
       if (u < 0 || u > 1 || !a.targetId) continue;
       const target = s.enemies.find(e => e.id === a.targetId);
@@ -450,8 +499,45 @@ export function createWorld(canvas: HTMLCanvasElement) {
       }
     }
     for (const e of s.enemies) {
+      if (e.dying && !reduced.matches) {
+        const u = 1 - e.dyingTimer / 300;
+        const size = e.isBoss ? 2.25 : 1;
+        for (let i = 0; i < (e.isBoss ? 40 : 9); i++) {
+          const r = C * size * u * (0.34 + 0.12 * (i % 4));
+          spark(
+            e.x + r * Math.cos(i * 2.4),
+            e.y + r * Math.sin(i * 2.4),
+            (e.isFlying ? 0.85 : 0.13) + size * (1 - u) * (0.3 + u * (i % 4)),
+            0.11 * size * (1 - u),
+            i % 3 === 0 ? "#ffe194" : e.color
+          );
+        }
+      }
       if (!e.alive || e.dying) continue;
       if (e.isBoss) {
+        const cast = s.siegeCast?.id === e.id ? s.siegeCast : null;
+        if (cast || (s.exposedId === e.id && s.exposedMs > 0)) {
+          const tint = cast ? 0xff4423 : 0x62ffee;
+          const r =
+            Math.max(0.78, (e.size / C) * 1.28) +
+            (cast ? cast.left / cast.total : 0.12);
+          bossRing.visible = true;
+          bossRing.material.color.setHex(tint);
+          bossRing.position.set(e.x / C, 0.083, e.y / C);
+          bossRing.scale.setScalar(r);
+          shine(e.x / C, 0.63, e.y / C, tint, 2.2);
+          for (let i = 0; i < 12; i++) {
+            const theta = (i * Math.PI) / 6;
+            const h = reduced.matches ? 0.3 : (time * 1.5 + i / 3) % 1;
+            spark(
+              e.x + C * r * Math.sin(theta),
+              e.y + C * r * Math.cos(theta),
+              0.13 + (cast ? 1 - h : h),
+              0.067,
+              cast ? "#ff772b" : "#b4ffff"
+            );
+          }
+        }
         const info = bossInfo(e.type);
         const phase = bossPhase(e);
         const powered =
@@ -650,7 +736,14 @@ export function createWorld(canvas: HTMLCanvasElement) {
 
     reset,
     dispose() {
-      for (const circle of [foot, halo, radius]) {
+      for (const circle of [
+        foot,
+        halo,
+        radius,
+        heroRing,
+        bossRing,
+        spellRing,
+      ]) {
         circle.geometry.dispose();
         circle.material.dispose();
       }

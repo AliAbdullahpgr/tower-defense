@@ -61,6 +61,7 @@ export const MAP_RUIN_THEMES: Record<MapId, RuinTheme> = {
   crossroads: 'Brown-gray',
   spiral: 'Blue-gray',
   maze: 'Sand',
+  starfall: 'Snow',
   gauntlet: 'Snow',
 };
 

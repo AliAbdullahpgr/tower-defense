@@ -19,7 +19,7 @@ export type GameState = 'menu' | 'playing' | 'paused' | 'victory' | 'defeat';
 export type ProjectileType = 'arrow' | 'fireball' | 'cannonball' | 'frost' | 'lightning' | 'poison' | 'bolt' | 'boulder' | 'tesla';
 export type TargetingMode = 'first' | 'last' | 'strongest' | 'weakest' | 'fastest';
 export type Difficulty = 'easy' | 'normal' | 'hard' | 'nightmare';
-export type MapId = 'serpentine' | 'crossroads' | 'spiral' | 'maze' | 'gauntlet';
+export type MapId = 'serpentine' | 'crossroads' | 'spiral' | 'maze' | 'gauntlet' | 'starfall';
 export type AbilityType = 'lightningStorm' | 'freezeWave' | 'goldRush';
 
 export interface Point {
@@ -106,6 +106,9 @@ export interface AlliedUnit {
   patrolY: number;
   patrolRadius: number;
   returning: boolean;
+  rally?: Point;
+  marching?: boolean;
+  counterMs?: number;
 }
 
 export interface Tower {
