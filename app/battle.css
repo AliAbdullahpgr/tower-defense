@@ -1137,7 +1137,27 @@ body,
 .field-news{bottom:10px;left:50%;transform:translateX(-50%);pointer-events:none;align-items:center;text-align:center;width:max-content;max-width:85%}
 .field-news button{pointer-events:auto}
 .field-news .breach-alert{color:#8c351d}
-.field-news .charge-alert{background:#412442ee;color:#ffe4a7;border-color:#f6b646}
+.field-news .charge-alert {
+  position:relative;
+  overflow:hidden;
+  flex-direction:column;
+  gap:2px;
+  background:#412442f5;
+  color:#fff5da;
+  border-color:#f6b646;
+  cursor:pointer;
+  padding:7px 15px 10px;
+}
+.charge-alert strong {color:#ffdb88}
+.charge-alert:disabled {cursor:default}
+.charge-alert i {
+  position:absolute;
+  inset:auto 0 0;
+  height:4px;
+  background:#ffbd45;
+  transform-origin:left;
+  transition:transform 120ms linear;
+}
 @media(max-width:820px),(max-height:550px){
 .field-orders{top:3px;left:4px;font-size:11px}
 .commander .tower-art{width:30px}

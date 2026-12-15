@@ -530,7 +530,34 @@ export default function GameCanvas({
           performance.now() - pressedAt.current >= 400
         ) {
           const cell = getCellFromEvent(e);
-          if (cell && engine.placeWard(cell.col, cell.row)) {
+          const view = world.current;
+          const tower =
+            cell &&
+            engine.getState().towers.find(t => {
+              if (t.col === cell.col && t.row === cell.row) return true;
+              if (!view) return false;
+              const a = view.project(t.x, t.y, 0),
+                b = view.project(t.x, t.y, 1.55);
+              const dx = b.x - a.x,
+                dy = b.y - a.y;
+              const u = Math.max(
+                0,
+                Math.min(
+                  1,
+                  ((cell.sx - a.x) * dx + (cell.sy - a.y) * dy) /
+                    (dx * dx + dy * dy || 1)
+                )
+              );
+              return (
+                Math.hypot(cell.sx - a.x - u * dx, cell.sy - a.y - u * dy) < 18
+              );
+            });
+          if (
+            cell &&
+            (tower
+              ? engine.boostTower(tower.id)
+              : engine.placeWard(cell.col, cell.row))
+          ) {
             lastTap.current.t = -1000;
             return;
           }

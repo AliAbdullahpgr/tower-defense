@@ -171,7 +171,7 @@ function ResultScreen({
           }}>
             {win
               ? `${state.trial ? "Boss defeated" : "Calderon has fallen. The King’s Palace stands."}`
-              : state.breach?`${state.breach.name} broke through. Palace losses · ${Object.entries(state.losses).map(([name,n])=>name+" −"+n).join(" · ")}`:"Calderon’s host breached the palace gates."}
+              : state.trial&&state.breach?.name==="Hydra head"?"A Hydra head escaped. Try Frost at the last bend and upgrade it with the gold from Viridia.":state.breach?`${state.breach.name} broke through. Palace losses · ${Object.entries(state.losses).map(([name,n])=>name+" −"+n).join(" · ")}`:"Calderon’s host breached the palace gates."}
           </div>
         </div>
 

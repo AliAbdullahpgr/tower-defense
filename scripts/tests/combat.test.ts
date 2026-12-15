@@ -521,3 +521,52 @@ it("lets a player override targeting and release the mark", () => {
   engine.prioritize(target.id);
   expect(state.priorityId).toBeNull();
 });
+
+it("gives a full eight seconds for a matched counter", () => {
+  const { engine, state, step } = launch();
+  engine.startNextWave();
+  state.spawnQueue = [{ type: "bossDragon", delay: 0, timer: 0 }];
+  for (let i = 0; i < 80 && !state.siegeCast; i++) step();
+  engine.activateAbility("freezeWave");
+  expect(state.exposedMs).toBe(8000);
+});
+it("allows a single tower to shoot through firestorm", () => {
+  const { engine, state, step } = launch();
+  engine.placeTower(1, 4, "archer");
+  engine.placeTower(1, 3, "archer");
+  engine.startNextWave();
+  state.spawnQueue = [{ type: "bossDragon", delay: 0, timer: 0 }];
+  for (let i = 0; i < 180 && !state.fireMs; i++) step();
+  expect(state.fireMs).toBe(3000);
+  const [a, b] = state.towers;
+  a.fireCooldown = b.fireCooldown = 1000;
+  expect(engine.boostTower(a.id)).toBe(true);
+  expect(engine.boostTower(b.id)).toBe(false);
+  step();
+  expect(a.fireCooldown).toBe(920);
+  expect(b.fireCooldown).toBe(1000);
+});
+it("summons a pack when the howl finishes", () => {
+  const { engine, state, step } = launch();
+  engine.startNextWave();
+  state.spawnQueue = [{ type: "bossQuadrupedWolf", delay: 0, timer: 0 }];
+  for (let i = 0; i < 210; i++) step();
+  expect(state.enemies.filter(e => e.type === "werewolf")).toHaveLength(3);
+});
+
+it("credits a surviving hydra head for the breach", () => {
+  const { engine, state, step } = launch();
+  engine.startNextWave();
+  state.spawnQueue = [{ type: "splitterBoss", delay: 0, timer: 0 }];
+  step();
+  const hydra = state.enemies[0];
+  hydra.hp = 1;
+  engine.activateAbility("lightningStorm");
+  const heads = state.enemies.filter(
+    e => e.type === "splitterBoss" && !e.isBoss
+  );
+  expect(heads).toHaveLength(2);
+  heads[0].pathIndex = state.waypoints.length - 1;
+  step();
+  expect(state.breach?.name).toBe("Hydra head");
+});

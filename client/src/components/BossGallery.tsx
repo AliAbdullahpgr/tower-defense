@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { GameEngine } from "../game/engine";
 import { makeUnits } from "../game/units3d";
-import { bosses } from "../game/bosses";
+import { bosses, siegeThreat } from "../game/bosses";
 
 export default function BossGallery({
   onChallenge,
@@ -104,17 +104,29 @@ export default function BossGallery({
       {
         const mode = preview.current.pose;
         const age = (now - preview.current.start) / 1000;
-        boss.bossTime = mode === "Attack" ? (age % 2.4)*1000 : mode === "Rage" ? (boss.type === "bossQuadrupedLion" ? 6800 : 4400) + (age%1)*300 : 2000;
+        boss.bossTime =
+          mode === "Attack"
+            ? (age % 2.4) * 1000
+            : mode === "Rage"
+              ? (boss.type === "bossQuadrupedLion" ? 6800 : 4400) +
+                (age % 1) * 300
+              : 2000;
 
-        boss.hp = mode === "Rage" ? boss.maxHp * .24 : boss.maxHp;
+        boss.hp = mode === "Rage" ? boss.maxHp * 0.24 : boss.maxHp;
         boss.molted = mode === "Rage";
         boss.dying = mode === "Death" && age % 2 < 1.45;
-        boss.dyingTimer = boss.dying ? Math.max(0, 300 - (age % 2)*235) : 0;
+        boss.dyingTimer = boss.dying ? Math.max(0, 300 - (age % 2) * 235) : 0;
       }
       units.update(state, time);
       units.group.rotation.y = turn.current + Math.sin(time * 0.52) * 0.18;
       band.material.color.set(bosses[i].accent);
-      const y = boss.isFlying ? 1.14 : boss.type==="bossTitan"?1.13:boss.type==="splitterBoss"?1.02:.86;
+      const y = boss.isFlying
+        ? 1.14
+        : boss.type === "bossTitan"
+          ? 1.13
+          : boss.type === "splitterBoss"
+            ? 1.02
+            : 0.86;
       camera.position.set(0, y + 2.45, 7);
       camera.lookAt(0, y, 0);
       renderer.render(scene, camera);
@@ -234,15 +246,40 @@ export default function BossGallery({
             />
           )}
           {!flat && (
-            <div role="group" aria-label={info.name+" animation"} style={{display:"flex",justifyContent:"center",gap:6,marginBottom:6}}>
-              {["Walk","Attack","Rage","Death"].map(value => (
-                <button key={String(value)} aria-pressed={pose === value}
-                  style={{background: pose === value ? "#823622" : "#10202c", border:"1px solid " + (pose === value ? "#ffb078" : "#405365"), color:"#fff1d7", borderRadius:6, padding:"5px 8px", fontSize:12, cursor:"pointer"}}
+            <div
+              role="group"
+              aria-label={info.name + " animation"}
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                gap: 6,
+                marginBottom: 6,
+              }}
+            >
+              {["Walk", "Attack", "Rage", "Death"].map(value => (
+                <button
+                  key={String(value)}
+                  aria-pressed={pose === value}
+                  style={{
+                    background: pose === value ? "#823622" : "#10202c",
+                    border:
+                      "1px solid " + (pose === value ? "#ffb078" : "#405365"),
+                    color: "#fff1d7",
+                    borderRadius: 6,
+                    padding: "5px 8px",
+                    fontSize: 12,
+                    cursor: "pointer",
+                  }}
                   onClick={() => {
-                    preview.current = {pose:value, start:performance.now()};
+                    preview.current = { pose: value, start: performance.now() };
                     setPose(value);
-                  }}>
-                  {value === "Walk" && unit.isFlying ? "Fly" : value === "Walk" && unit.type === "bossSerpent" ? "Slither" : value}
+                  }}
+                >
+                  {value === "Walk" && unit.isFlying
+                    ? "Fly"
+                    : value === "Walk" && unit.type === "bossSerpent"
+                      ? "Slither"
+                      : value}
                 </button>
               ))}
             </div>
@@ -284,6 +321,9 @@ export default function BossGallery({
             }}
           >
             {info.counter}
+            <br />
+            {siegeThreat(info.type).warning}. Counter with{" "}
+            {siegeThreat(info.type).counter}.
           </p>
           <button
             style={{

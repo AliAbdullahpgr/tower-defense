@@ -9,7 +9,7 @@ export const bosses = [
     skill: "Molten scales",
     effect:
       "Takes 20% less direct damage above half health, then its scales crack.",
-    counter: "Use poison early. Save Storm for the exposed phase.",
+    counter: "Use poison early. Cast Storm after the scales crack.",
   },
   {
     type: "bossQuadrupedWolf",
@@ -18,7 +18,7 @@ export const bosses = [
     accent: "#8acaff",
     skill: "Hunting rush",
     effect: "Sprints for two seconds every six seconds.",
-    counter: "Freeze as the rush begins. Cover the next bend with frost.",
+    counter: "Cover the next bend with frost. Freeze during the rush.",
   },
   {
     type: "splitterBoss",
@@ -148,5 +148,43 @@ export function bossDamage(e: Enemy, physical: boolean) {
       return 1.4;
     default:
       return 1;
+  }
+}
+
+export function siegeThreat(type: EnemyType) {
+  switch (type) {
+    case "bossDragon":
+    case "dragon":
+      return {
+        kind: "fire",
+        warning: "Firestorm · stalls towers for 3s",
+        counter: "Freeze",
+      };
+    case "bossQuadrupedWolf":
+      return {
+        kind: "pack",
+        warning: "Howl · calls three werewolves",
+        counter: "Storm",
+      };
+    case "bossSerpent":
+    case "bossQuadrupedBear":
+      return {
+        kind: "heal",
+        warning: "Regrowth · heals 15% HP",
+        counter: "Storm",
+      };
+    case "bossTitan":
+    case "bossQuadrupedStoneBear":
+      return {
+        kind: "quake",
+        warning: "Quake · damages all defenders",
+        counter: "Freeze",
+      };
+    default:
+      return {
+        kind: "dash",
+        warning: "Charge · sprints for the gate",
+        counter: "Freeze",
+      };
   }
 }

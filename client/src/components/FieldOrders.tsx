@@ -1,7 +1,7 @@
 import { orderWave } from "../game/engine";
 import type { GameEngine, GameEngineState } from "../game/engine";
 import { ENEMY_DEFINITIONS, DIFFICULTY_MULTIPLIERS } from "../game/constants";
-import { bossInfo } from "../game/bosses";
+import { siegeThreat, bossInfo } from "../game/bosses";
 import { Hammer, X } from "lucide-react";
 
 export default function FieldOrders({
@@ -19,11 +19,19 @@ export default function FieldOrders({
   const ready = s.abilities
     .filter(a => a.currentCooldown <= 0)
     .map(a => a.type);
-  const counter = ready.includes("freezeWave")
-    ? "Freeze"
-    : ready.includes("lightningStorm")
-      ? "Storm"
-      : null;
+  const threat = charging ? siegeThreat(charging.type) : null;
+  const preferred =
+    threat &&
+    ready.includes(
+      threat.counter === "Storm" ? "lightningStorm" : "freezeWave"
+    );
+  const counter = preferred
+    ? threat.counter
+    : ready.includes("freezeWave")
+      ? "Freeze"
+      : ready.includes("lightningStorm")
+        ? "Storm"
+        : null;
   const repair =
     !s.trial &&
     s.stats.lives < DIFFICULTY_MULTIPLIERS[s.difficulty].lives &&
@@ -105,26 +113,85 @@ export default function FieldOrders({
           </span>
         )}
         {s.siegeCast && charging ? (
-          <span className="charge-alert">
-            {bossInfo(charging.type)?.name ?? "Boss"} charging ·{" "}
-            {Math.ceil(s.siegeCast.left / 1000)}s<br />
-            {counter
-              ? "Cast " + counter + " to interrupt"
-              : "Prepare for a sprint"}
-          </span>
+          <button
+            className="charge-alert"
+            disabled={!counter}
+            onClick={() => {
+              if (counter && engine.getState().siegeCast?.id === charging.id)
+                engine.activateAbility(
+                  counter === "Freeze" ? "freezeWave" : "lightningStorm"
+                );
+            }}
+          >
+            <span>
+              {bossInfo(charging.type)?.name ?? "Boss"} · {threat?.warning}
+            </span>
+            <strong>
+              {counter ? "Tap to cast " + counter : "Spells recharging"} ·{" "}
+              {Math.ceil(s.siegeCast.left / 1000)}s left
+            </strong>
+            <i
+              aria-hidden
+              style={{
+                transform:
+                  "scaleX(" + s.siegeCast.left / s.siegeCast.total + ")",
+              }}
+            />
+          </button>
         ) : s.exposedMs > 0 &&
           s.enemies.some(e => e.id === s.exposedId && !e.dying) ? (
-          <span>Charge broken · +55% damage</span>
+          <span>
+            Charge broken · +55% damage · {Math.ceil(s.exposedMs / 1000)}s
+          </span>
         ) : hint ? (
           <button onClick={() => engine.command(null)}>
             {hint} <X size={14} />
           </button>
+        ) : s.fireMs > 0 ? (
+          <span>
+            Firestorm · {Math.ceil(s.fireMs / 1000)}s{" "}
+            {s.boost?.wave !== s.stats.wave
+              ? "· Hold a tower to rescue it"
+              : ""}
+          </span>
         ) : marked ? (
           <button onClick={() => engine.prioritize(null)}>
             Focus ·{" "}
-            {bossInfo(marked.type)?.name ?? ENEMY_DEFINITIONS[marked.type].name}{" "}
+            {marked.type === "splitterBoss" && !marked.isBoss
+              ? "Hydra head"
+              : (bossInfo(marked.type)?.name ??
+                ENEMY_DEFINITIONS[marked.type].name)}{" "}
             · {Math.ceil(marked.hp)} HP <X size={14} />
           </button>
+        ) : s.enemies.some(
+            e =>
+              e.type === "splitterBoss" &&
+              !e.isBoss &&
+              e.alive &&
+              !e.dying &&
+              !e.reached
+          ) ? (
+          <span>
+            Hydra heads left ·{" "}
+            {
+              s.enemies.filter(
+                e =>
+                  e.type === "splitterBoss" &&
+                  !e.isBoss &&
+                  e.alive &&
+                  !e.dying &&
+                  !e.reached
+              ).length
+            }{" "}
+            · Cover the gate
+          </span>
+        ) : s.boost && s.boost.left > 0 ? (
+          <span>Double speed · {Math.ceil(s.boost.left / 1000)}s</span>
+        ) : s.waveInProgress &&
+          [2, 5].includes(s.stats.wave) &&
+          !s.boost &&
+          s.towers.length > 0 ? (
+          <span>Hold a tower for double speed · once per wave</span>
         ) : !s.trial &&
           orderWave(s) >= 4 &&
           orderWave(s) <= 5 &&

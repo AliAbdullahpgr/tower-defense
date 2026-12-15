@@ -1,4 +1,4 @@
-import {bossPace,bossPhase,bossDamage,bossInfo,type BossType} from './bosses';
+import {siegeThreat,bossPace,bossPhase,bossDamage,bossInfo,type BossType} from './bosses';
 // ============================================================
 // Fantasy Tower Defense — Game Engine (Mega Expansion)
 // ============================================================
@@ -40,6 +40,8 @@ export interface GameEngineState {
   healWave:number;
   waveLosses:Record<string,number>;
   ward:{x:number;y:number;wave:number;left:number;triggered:boolean}|null;
+  boost:{id:string;wave:number;left:number}|null;
+  fireMs:number;
   priorityId:string|null;
   repairWave:number;
   pendingWaves:number;
@@ -94,7 +96,7 @@ export function createInitialState(mapId: MapId = 'serpentine', difficulty: Diff
   );
   return {
     rewards:[],unlockedRank:0,boons:{},rallies:{},guardReturnMs:0,command:null,orderError:"",
-    breach:null,losses:{},siegeCast:null,exposedMs:0,exposedId:null,ranger:false,healWave:-1,waveLosses:{},ward:null,priorityId:null,repairWave:-1,pendingWaves:0,
+    breach:null,losses:{},siegeCast:null,exposedMs:0,exposedId:null,ranger:false,healWave:-1,waveLosses:{},ward:null,boost:null,fireMs:0,priorityId:null,repairWave:-1,pendingWaves:0,
     enemies: [],
     towers: [],
     projectiles: [],
@@ -245,6 +247,15 @@ export class GameEngine {
     }else s.orderError="Choose a closer rally point";
     this.notify();
   }
+  boostTower(id:string){
+    const s=this.state;
+    const tower=s.towers.find(t=>t.id===id);
+    if(!tower||s.gameState!=="playing"||s.rewards.length||!s.waveInProgress||s.boost?.wave===s.stats.wave)return false;
+    s.boost={id,wave:s.stats.wave,left:8000};
+    this.addFloatingText(tower.x,tower.y,tower.spawnsUnits?"Double muster":"Double speed","#ffe58c",1);
+    this.notify();
+    return true;
+  }
   placeWard(col:number,row:number){
     const s=this.state,wave=orderWave(s);
     if(s.trial||wave<4||s.gameState!=='playing'||s.rewards.length||s.ward?.wave===wave||!s.pathCells.has(col+','+row))return false;
@@ -279,7 +290,7 @@ export class GameEngine {
   private breachGate(enemy:Enemy){
     const s=this.state;
     enemy.reached=true;enemy.alive=false;
-    const name=bossInfo(enemy.type)?.name??ENEMY_DEFINITIONS[enemy.type].name;
+    const name=enemy.type==="splitterBoss"&&!enemy.isBoss?"Hydra head":bossInfo(enemy.type)?.name??ENEMY_DEFINITIONS[enemy.type].name;
     // Wounding a boss protects the gate even if the final hit falls short.
     const impact=enemy.isBoss?Math.ceil(enemy.damage*Math.max(0.25,enemy.hp/enemy.maxHp)):enemy.damage;
     const damage=Math.min(s.stats.lives,impact);
@@ -294,6 +305,9 @@ export class GameEngine {
   }
   private updateCharge(dt:number){
     const s=this.state;
+    if(s.boost&&s.boost.wave!==orderWave(s))s.boost=null;
+    if(s.boost)s.boost.left=Math.max(0,s.boost.left-dt);
+    s.fireMs=Math.max(0,s.fireMs-dt);
     s.exposedMs=Math.max(0,s.exposedMs-dt);
     if(this.sprint && (this.sprint.left-=dt)<=0)this.sprint=null;
     const boss=s.enemies.find(e=>e.isBoss&&e.alive&&!e.dying&&!e.reached);
@@ -302,8 +316,24 @@ export class GameEngine {
     if(s.siegeCast){
       s.siegeCast.left-=dt;
       if(s.siegeCast.left<=0){
-        this.sprint={id:boss.id,left:2700};s.siegeCast=null;
-        this.addFloatingText(boss.x,boss.y,"Charge!","#ffaf55",1.3);
+        const threat=siegeThreat(boss.type);
+        s.siegeCast=null;
+        switch(threat.kind){
+          case "fire": s.fireMs=3000;break;
+          case "pack":
+            s.spawnQueue.unshift(...[0,380,760].map(delay=>({type:"werewolf" as const,delay,timer:0})));
+            break;
+          case "heal":
+            boss.hp=Math.min(boss.maxHp,boss.hp+Math.round(.15*boss.maxHp));
+            s.bossHp=boss.hp;
+            break;
+          case "quake":
+            for(const u of s.alliedUnits)if(u.alive)u.hp=Math.max(1,u.hp-Math.ceil(u.maxHp*.4));
+            this.triggerScreenShake(7,380);
+            break;
+          default:this.sprint={id:boss.id,left:2700};
+        }
+        this.addFloatingText(boss.x,boss.y,threat.warning.split(" · ")[0],"#ffaf55",1.3);
       }
     }else if(!boss.frozen && !this.charged.has(boss.id) && (boss.bossTime??0)>2100){
       this.charged.add(boss.id);s.siegeCast={id:boss.id,total:3600,left:3600};
@@ -923,6 +953,7 @@ export class GameEngine {
 
     // Splitter boss: spawn two smaller enemies (immediate — pause/speed safe)
     if (enemy.type === 'splitterBoss' && (enemy.splitCount || 0) > 0) {
+      this.showAnnouncement("Viridia split · Stop both heads!",1800);
       for (let i = 0; i < 2; i++) {
         const mini: Enemy = {
           id: nanoid(),
@@ -977,7 +1008,11 @@ export class GameEngine {
   // ============================================================
 
   private updateTowers(dt: number) {
+    const {boost,fireMs}=this.state;
     for (const tower of this.state.towers) {
+      const boosted=boost?.id===tower.id&&boost.left>0;
+      if(fireMs>0&&!boosted)continue;
+      const elapsed=boosted?dt*2:dt;
       // Attack animation decay
       if (tower.attackAnim > 0) {
         tower.attackAnim = Math.max(0, tower.attackAnim - dt / 150);
@@ -985,7 +1020,7 @@ export class GameEngine {
 
       // Unit-spawning towers
       if (tower.spawnsUnits && tower.spawnCooldown) {
-        tower.spawnTimer = (tower.spawnTimer || 0) - dt;
+        tower.spawnTimer = (tower.spawnTimer || 0) - elapsed;
         if (tower.spawnTimer <= 0) {
           tower.spawnTimer = tower.spawnCooldown;
           const existing = this.state.alliedUnits.filter(u => u.towerId === tower.id && u.alive);
@@ -996,7 +1031,7 @@ export class GameEngine {
         if (tower.type !== 'necromancer') continue;
       }
 
-      tower.fireCooldown -= dt;
+      tower.fireCooldown -= elapsed;
       if (tower.fireCooldown > 0) continue;
 
       const target = this.findTarget(tower);
@@ -1394,8 +1429,11 @@ export class GameEngine {
     if (!ability || ability.currentCooldown > 0 || this.state.rewards.length || this.state.gameState!=="playing") return;
     const s=this.state;
     if(s.siegeCast && (type==="freezeWave"||type==="lightningStorm")){
-      s.exposedId=s.siegeCast.id;s.exposedMs=5400;s.siegeCast=null;
-      this.showAnnouncement("Charge broken · +55% damage",1700);
+      const boss=s.enemies.find(e=>e.id===s.siegeCast?.id);
+      const spell=type==="freezeWave"?"Freeze":"Storm";
+      const precise=boss&&siegeThreat(boss.type).counter===spell;
+      s.exposedId=s.siegeCast.id;s.exposedMs=precise?8000:5400;s.siegeCast=null;
+      this.showAnnouncement(precise?"Perfect counter · 8s exposed":"Charge broken · +55% damage",1700);
     }
 
     ability.currentCooldown = ability.cooldown;

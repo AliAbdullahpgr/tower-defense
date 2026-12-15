@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { GameEngineState } from "../game/engine";
 import { ENEMY_DEFINITIONS } from "../game/constants";
+import { bossInfo, siegeThreat } from "../game/bosses";
 import { legacyText } from "../game/rewards";
 import styles from "./Rewards.module.css";
 
@@ -45,6 +46,7 @@ export default function Rewards({
   choose: (id: string) => void;
 }) {
   const { rewards, stats, nextWavePreview } = state;
+  const nextBoss = nextWavePreview.find(g => ENEMY_DEFINITIONS[g.type].isBoss);
   const panel = useRef<HTMLDivElement>(null);
   const onChoose = useRef(choose);
   useEffect(() => {
@@ -102,8 +104,14 @@ export default function Rewards({
             .join(" · ") || "Gate held"}{" "}
           · {stats.lives} lives left
         </p>
-        {nextWavePreview.some(({ type }) => ENEMY_DEFINITIONS[type].isBoss) && (
-          <p className={styles.intel}>Wound the boss to reduce gate damage.</p>
+        {nextBoss && (
+          <p className={styles.intel}>
+            {bossInfo(nextBoss.type)?.name} ·{" "}
+            {siegeThreat(nextBoss.type).warning}
+            <br />
+            Save {siegeThreat(nextBoss.type).counter} for the interrupt. Wounds
+            reduce gate damage.
+          </p>
         )}
         <h2 id="reward-title">Choose a reward</h2>
         {nextWavePreview.length > 0 && (

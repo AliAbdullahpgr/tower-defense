@@ -785,6 +785,21 @@ export function createWorld(canvas: HTMLCanvasElement) {
       bolts.instanceMatrix.needsUpdate = true;
     }
     for (const t of s.towers) {
+      const boosted = s.boost?.id === t.id && s.boost.left > 0;
+      if (boosted || s.fireMs > 0) {
+        const tint = boosted ? "#ffe775" : "#ff5722";
+        for (let i = 0; i < 12; i++) {
+          const a = (i * Math.PI) / 6 + (reduced.matches ? 0 : time * 2);
+          const rise = reduced.matches ? 0.2 : (time + i * 0.19) % 1;
+          spark(
+            t.x + Math.cos(a) * C * 0.56,
+            t.y + Math.sin(a) * C * 0.56,
+            0.16 + rise * 1.35,
+            0.064,
+            tint
+          );
+        }
+      }
       if (!t.attackAnim) continue;
       const u = 1 - t.attackAnim;
       for (let i = 0; i < 9; i++) {
