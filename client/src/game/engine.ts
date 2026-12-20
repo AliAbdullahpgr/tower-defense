@@ -1,4 +1,5 @@
 import {gateImpact} from "./bosses";
+import { bounty, clearBonus, waveInterest } from "./economy";
 import { watchIncome } from "./watch";
 import {siegeThreat,bossPace,bossPhase,bossDamage,bossInfo,type BossType} from './bosses';
 // ============================================================
@@ -18,7 +19,7 @@ import {
   TOWER_SPECIALIZATIONS
 } from './constants';
 import {wardLife} from './weather';
-import { campaignWave, settleCharter } from './campaign';
+import { campaignWave, formationPreview, settleCharter } from './campaign';
 import { useHeroSkill, createGuard, updateGuards, blocked, order } from './guards';
 import { prefersRanger, rollRewards, claimReward, applyTowerBoons, loadRank, type Reward } from './rewards';
 import { SFX } from './audio';
@@ -27,6 +28,8 @@ const PHYSICAL_PROJECTILES = ['arrow', 'cannonball', 'bolt', 'boulder'];
 const ARMOR_PHYSICAL_RESIST = 0.7; // armored enemies take 30% physical damage
 
 export interface GameEngineState {
+  lastStand?: boolean;
+  campaignSeed?: number;
   charterResult?: boolean;
   trial?: BossType;
   arrivalId?: string;
@@ -215,9 +218,10 @@ export class GameEngine {
     this.loop(this.lastTime);
   }
 
-  startGame(mapId: MapId = 'serpentine', difficulty: Difficulty = 'normal', trial?: BossType, prepare=false) {
+  startGame(mapId: MapId = 'serpentine', difficulty: Difficulty = 'normal', trial?: BossType, prepare=false, lastStand=false) {
     cancelAnimationFrame(this.animFrameId);
     this.state = createInitialState(mapId, difficulty);
+    if (!trial) this.state.campaignSeed = Math.floor(Math.random() * 0x100000000);
     this.state.gameState = 'playing';
     this.state.waveCountdown = 5500;
     this.charged.clear();this.sprint=null;
@@ -225,6 +229,11 @@ export class GameEngine {
       this.state.unlockedRank=loadRank();
       this.state.ranger=this.state.unlockedRank>0 && prefersRanger();
       createGuard(this.state);
+      if(lastStand){
+        this.state.lastStand=true;
+        Object.assign(this.state.stats,{wave:18,wavesSurvived:18,gold:6000,goldEarned:0});
+        this.state.waveCountdown=0;
+      }
     }
     if(trial){
       this.state.trial=trial;
@@ -521,15 +530,15 @@ export class GameEngine {
       // Works for both scripted and endless waves
       const waveConfig = this.getWaveConfigFor(s.stats.wave);
       if (waveConfig) {
-        // Interest system: +2% of current gold per wave (capped)
-        const interest = Math.min(Math.floor(s.stats.gold * 0.02), 75);
+        const interest = waveInterest(s.stats.gold);
         let totalReward=interest;
-        for(let i=0;i<cleared;i++)totalReward+=this.getWaveConfigFor(s.stats.wave-i).reward;
-        const goldGain = s.goldRushActive ? totalReward * 2 : totalReward;
+        for(let i=0;i<cleared;i++)totalReward+=clearBonus(this.getWaveConfigFor(s.stats.wave-i).reward);
+        const multiplier = s.goldRushActive ? 2 : 1;
+        const goldGain = totalReward * multiplier;
         s.stats.gold += goldGain;
         s.stats.goldEarned += goldGain;
-        if (interest > 0) this.addFloatingText(540, 80, `+${interest}g interest`, '#F4C842');
-        this.addFloatingText(540, 50, `+${totalReward-interest}g Wave Bonus`, '#FFD700', 1.4);
+        if (interest > 0) this.addFloatingText(540, 80, `+${interest * multiplier}g interest`, '#F4C842');
+        this.addFloatingText(540, 50, `+${(totalReward-interest) * multiplier}g Wave Bonus`, '#FFD700', 1.4);
         SFX.waveComplete();
       }
 
@@ -555,6 +564,7 @@ export class GameEngine {
 
     // Countdown to next wave
     if (!s.waveInProgress) {
+      if(s.lastStand && s.stats.wave===18)return;
       s.waveCountdown -= dt;
       if (s.waveCountdown <= 0) {
         this.startNextWave();
@@ -634,7 +644,7 @@ export class GameEngine {
     }
 
     // Early send bonus: +10% of wave reward
-    const waveReward = config.reward;
+    const waveReward = clearBonus(config.reward);
     const earlyBonus = Math.round(waveReward * 0.1);
     if (earlyBonus > 0) {
       s.stats.gold += earlyBonus;
@@ -713,11 +723,7 @@ export class GameEngine {
     const nextWaveIdx = s.stats.wave; // 0-indexed for next wave
     if (nextWaveIdx < WAVE_CONFIGS.length) {
       const config = this.getWaveConfigFor(nextWaveIdx + 1);
-      const preview = config.enemies.map(e => ({ type: e.type, count: e.count }));
-      if (config.isBoss && config.bossType && !preview.some(e => e.type === config.bossType)) {
-        preview.push({ type: config.bossType, count: 1 });
-      }
-      s.nextWavePreview = preview;
+      s.nextWavePreview = formationPreview(config);
     } else if (s.endlessMode) {
       // Generate preview for endless wave
       const endlessConfig = this.generateEndlessWave(nextWaveIdx + 1);
@@ -972,7 +978,8 @@ export class GameEngine {
       for(const spell of this.state.abilities) spell.currentCooldown=Math.max(0,spell.currentCooldown-900);
       this.addFloatingText(enemy.x,enemy.y-43,'-0.9s','#99eeff');
     }
-    const goldGain = this.state.goldRushActive ? enemy.reward * 2 + (boons.bounty ? 4 : 0) : enemy.reward;
+    const coins = this.state.trial ? enemy.reward : bounty(enemy.reward, enemy.isBoss);
+    const goldGain = this.state.goldRushActive ? coins * 2 + (boons.bounty ? 4 : 0) : coins;
     this.state.stats.gold += goldGain;
     this.state.stats.goldEarned += goldGain;
     this.state.stats.enemiesKilled++;
@@ -1854,7 +1861,7 @@ export class GameEngine {
   }
 
    toggleEndlessMode() {
-    if(this.state.trial)return;
+    if(this.state.trial||this.state.lastStand)return;
     this.state.endlessMode = !this.state.endlessMode;
     this.notify();
   }

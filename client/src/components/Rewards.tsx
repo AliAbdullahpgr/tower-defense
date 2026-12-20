@@ -8,7 +8,13 @@ import { ENEMY_DEFINITIONS } from "../game/constants";
 import { bossInfo, siegeThreat } from "../game/bosses";
 import { gameUiTheme, panelStyle } from "../lib/game-ui-theme";
 import { legacyText, rewardScope } from "../game/rewards";
-import { charters, campaignWave, offeredSortie } from "../game/campaign";
+import {
+  charters,
+  campaignWave,
+  offeredSortie,
+  formationHint,
+  formationPreview,
+} from "../game/campaign";
 import styles from "./Rewards.module.css";
 
 const icons = {
@@ -54,7 +60,9 @@ export default function Rewards({
   const [selected, setSelected] = useState<typeof rewards | null>(null);
   const active = !!plan && selected === rewards;
   const wave = campaignWave(state, stats.wave + 1, active);
-  const nextWavePreview = active ? wave.enemies : state.nextWavePreview;
+  const nextWavePreview =
+    active && wave ? formationPreview(wave) : state.nextWavePreview;
+  const tactic = formationHint(state, stats.wave + 1);
   const nextBoss =
     nextWavePreview.find(g => g.type === wave?.bossType) ??
     nextWavePreview.find(g => ENEMY_DEFINITIONS[g.type].isBoss);
@@ -117,7 +125,7 @@ export default function Rewards({
           {Object.entries(state.waveLosses)
             .map(([name, n]) => name + " −" + n)
             .join(" · ") || "Gate held"}{" "}
-          · {stats.lives} lives left
+          · {stats.lives} lives left · {stats.gold.toLocaleString()} gold
         </p>
         {stats.wave <= 3 && !state.trial && (
           <p className={styles.intel} style={{ color: "#ffdc96" }}>
@@ -162,6 +170,11 @@ export default function Rewards({
           </p>
         )}
         <h2 id="reward-title">Choose a blessing</h2>
+        {tactic && (
+          <p className={styles.intel} style={{ color: "#ffdc96" }}>
+            {tactic}
+          </p>
+        )}
         {nextWavePreview.length > 0 && (
           <p className={styles.intel} aria-live="polite">
             {plan ? `Wave ${stats.wave + 1}` : "Up next"} ·{" "}
@@ -209,7 +222,11 @@ export default function Rewards({
             );
           })}
         </div>
-        <Legacy key={state.pendingWaves} />
+        {state.lastStand ? (
+          <p className={styles.intel}>Last Stand · Unranked</p>
+        ) : (
+          <Legacy key={state.pendingWaves} />
+        )}
       </div>
     </div>
   );

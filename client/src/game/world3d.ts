@@ -1275,8 +1275,13 @@ export function createWorld(canvas: HTMLCanvasElement) {
     centers.needsUpdate = hues.needsUpdate = true;
     glow.material.uniforms.pixels.value =
       canvas.height * wideCamera.projectionMatrix.elements[5] * 0.47;
+    // Reserve GPU time for overlapping rigs before the next FPS sample.
+    const crowded =
+      !alpha &&
+      (s.enemies.length >= 16 ||
+        s.enemies.reduce((n, e) => n + Number(e.isBoss), 0) >= 2);
     renderer.shadowMap.needsUpdate =
-      shadowFrame++ % (resolution < 0.9 ? 4 : 2) === 0;
+      shadowFrame++ % (crowded ? 6 : resolution < 0.9 ? 4 : 2) === 0;
     const now = performance.now();
     if (!lastSample || now - previousFrame > 1000) {
       durations.length = 0;
@@ -1303,13 +1308,15 @@ export function createWorld(canvas: HTMLCanvasElement) {
         durations.length = 0;
       }
       slow = fps < 54 ? slow + 1 : 0;
-      fast = fps > 57 ? fast + 1 : 0;
+      fast = fps > 57 && !crowded ? fast + 1 : 0;
       const next =
         slow >= 1
-          ? Math.max(0.65, resolution - 0.12)
-          : fast >= 7
-            ? Math.min(1, resolution + 0.06)
-            : resolution;
+          ? Math.max(0.6, resolution - 0.12)
+          : crowded && resolution > 0.68
+            ? 0.68
+            : fast >= 7
+              ? Math.min(1, resolution + 0.06)
+              : resolution;
       if (resolution !== next) {
         resolution = next;
         resize();

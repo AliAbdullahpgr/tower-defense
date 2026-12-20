@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { waveInterest } from "../game/economy";
+import { formationHint } from "../game/campaign";
+import { bossInfo } from "../game/bosses";
 import {
   Heart,
   Trophy,
@@ -39,13 +43,21 @@ export default function GameHUD({
   const total = state.trial ? 1 : stats.totalWaves;
   const ready = !waveInProgress && (endlessMode || stats.wave < total);
   const rush = waveInProgress && engine.canSendNextWave();
-  const upcoming = [...state.nextWavePreview]
-    .sort(
-      (a, b) =>
-        Number(b.type.startsWith("boss")) - Number(a.type.startsWith("boss"))
+  const [scouting, setScouting] = useState<number | null>(null);
+  const open =
+    scouting === stats.wave && gameState === "playing" && !state.rewards.length;
+  const upcoming = state.nextWavePreview
+    .map(
+      g =>
+        (bossInfo(g.type)?.name ?? ENEMY_DEFINITIONS[g.type].name) +
+        " ×" +
+        g.count
     )
-    .map(g => ENEMY_DEFINITIONS[g.type].name + " ×" + g.count)
     .join("  ·  ");
+  const tactic = formationHint(state, stats.wave + 1);
+  const nextThreat = state.nextWavePreview.find(
+    g => ENEMY_DEFINITIONS[g.type].isBoss
+  );
   const wave = waveInProgress
     ? stats.wave
     : Math.min(stats.wave + 1, endlessMode ? Infinity : total);
@@ -56,9 +68,7 @@ export default function GameHUD({
           title={
             state.trial
               ? "Gold"
-              : "Gold · +" +
-                Math.min(75, Math.floor(stats.gold * 0.02)) +
-                " interest at wave end"
+              : "Gold · +" + waveInterest(stats.gold) + " interest at wave end"
           }
           className="money"
         >
@@ -78,12 +88,21 @@ export default function GameHUD({
           {stats.enemiesKilled}
         </span>
       </div>
-      <div className="waves" title={upcoming}>
+      <button
+        type="button"
+        className="waves"
+        title="Scout the next wave"
+        aria-expanded={open}
+        disabled={!upcoming || gameState !== "playing"}
+        onClick={() => setScouting(open ? null : stats.wave)}
+      >
         <strong>
           <Flag size={15} />
+          {state.lastStand && "Last Stand · "}
           {state.trial
             ? "Boss trial"
             : "Wave " + wave + (endlessMode ? "" : " / " + total)}
+          {upcoming && (open ? " ▴" : " ▾")}
         </strong>
         <div className="track">
           <i style={{ width: (100 * wave) / Math.max(total, wave) + "%" }} />
@@ -96,12 +115,24 @@ export default function GameHUD({
               (state.enemies.some(e => e.isFlying && e.alive)
                 ? " · Airborne"
                 : "")
-            : state.nextWavePreview.some(g => g.type === "flyer") &&
-                !state.nextWavePreview.some(g => g.type.startsWith("boss"))
-              ? "Wyverns · Build Mage or Frost"
+            : nextThreat
+              ? (bossInfo(nextThreat.type)?.name ??
+                  ENEMY_DEFINITIONS[nextThreat.type].name) +
+                " · " +
+                (tactic.split(" · ")[0] || "Boss")
               : upcoming || "Prepare defenses"}
         </span>
-      </div>
+        {open && (
+          <span className="scout-report">
+            <b>
+              {state.trial ? "Duel" : "Wave " + (stats.wave + 1)}
+              {tactic ? " · " + tactic : ""}
+            </b>
+            <span>{upcoming}</span>
+            {nextThreat && <span>{bossInfo(nextThreat.type)?.counter}</span>}
+          </span>
+        )}
+      </button>
       <nav className="controls">
         <div className="speeds">
           {([1, 2, 4] as const).map(v => (
@@ -114,7 +145,7 @@ export default function GameHUD({
             </button>
           ))}
         </div>
-        {!state.trial && (
+        {!state.trial && !state.lastStand && (
           <button
             title="Endless mode"
             aria-pressed={endlessMode}

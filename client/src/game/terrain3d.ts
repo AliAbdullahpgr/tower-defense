@@ -363,11 +363,13 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
     d: number,
     color: string,
     yaw = 0,
-    tone = 1
+    tone = 1,
+    roll = 0,
+    pitch = 0
   ) {
     pose.position.set(x, y, z);
     pose.scale.set(w, h, d);
-    pose.rotation.set(0, yaw, 0);
+    pose.rotation.set(pitch, yaw, roll, "YXZ");
     pose.updateMatrix();
     if (!batches.has(shape)) batches.set(shape, []);
     batches.get(shape)!.push({
@@ -378,6 +380,231 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
   put("block", W / 2, -0.65, H / 2, W, 1.26, H, "#514052");
   put("block", W / 2, -0.1, H / 2, W + 0.01, 0.17, H + 0.01, shade);
 
+  // Each district extends beyond the playable grid, leaving every build cell free.
+  const ridge = {
+    serpentine: 10,
+    crossroads: 6,
+    maze: 13,
+    spiral: 4,
+    gauntlet: 11,
+    starfall: 8,
+  }[s.mapId];
+  const stone = "#857b72",
+    trim = "#c5b197",
+    timber = "#553433",
+    tile = "#733a33";
+  function part(
+    shape: Shape,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    color: string,
+    roll = 0,
+    pitch = 0,
+    tone = 1
+  ) {
+    put(shape, ridge + x, y, z - 1.22, w, h, d, color, 0, tone, roll, pitch);
+  }
+  for (let i = -2; i <= 2; i++) {
+    const depth = 1.6 - Math.abs(i) * 0.21;
+    part("rock", i * 0.81, -1.08, 0.12, 0.99, 1.07, depth, stone);
+    part("rock", i * 0.81, -0.24, 0.12, 1, 0.31, depth, grass);
+    part("jewel", i * 0.81, -1.34, -0.24, 0.78, depth, 0.79, "#4b4654");
+  }
+  function turret(x: number, height: number, roof: string) {
+    part("pillar", x, height * 0.5, 0, 0.48, height, 0.48, trim);
+    part("pillar", x, height, 0, 0.54, 0.14, 0.54, timber);
+    part("pine", x, height + 0.42, 0, 0.69, 0.88, 0.69, roof);
+    part("jewel", x, height + 0.88, 0, 0.07, 0.14, 0.07, "#ffd486", 0, 0, 2);
+    for (const dx of [-0.18, 0.18])
+      part(
+        "block",
+        x + dx,
+        height - 0.39,
+        0.402,
+        0.1,
+        0.29,
+        0.075,
+        "#ffb440",
+        0,
+        0,
+        2
+      );
+  }
+  switch (s.mapId) {
+    case "serpentine":
+      // The last working mill above the drowned village.
+      turret(0, 1.96, tile);
+      for (let i = 0; i < 4; i++) {
+        const a = 0.48 + (i * Math.PI) / 2;
+        part(
+          "block",
+          -0.61 * Math.sin(a),
+          1.69 + 0.61 * Math.cos(a),
+          0.65,
+          0.061,
+          1.33,
+          0.08,
+          timber,
+          a
+        );
+        part(
+          "block",
+          -0.92 * Math.sin(a) + 0.14 * Math.cos(a),
+          1.69 + 0.92 * Math.cos(a) + 0.14 * Math.sin(a),
+          0.65,
+          0.24,
+          0.79,
+          0.042,
+          "#f8dcaa",
+          a
+        );
+      }
+      part(
+        "pillar",
+        0,
+        1.69,
+        0.65,
+        0.14,
+        0.26,
+        0.14,
+        "#be7938",
+        0,
+        Math.PI / 2
+      );
+      for (const x of [-1.48, 1.46]) {
+        part("block", x, 0.29, 0, 0.89, 0.63, 0.61, trim);
+        for (const sign of [-1, 1])
+          part(
+            "block",
+            x + sign * 0.26,
+            0.76,
+            0,
+            0.67,
+            0.095,
+            0.85,
+            tile,
+            -sign * 0.68
+          );
+        part("block", x, 0.28, 0.317, 0.21, 0.4, 0.04, timber);
+      }
+      break;
+    case "crossroads":
+      // The ferry landing, with two moored skiffs and folded lateen sails.
+      for (let i = -7; i <= 7; i++)
+        part("block", i * 0.28, 0.12, 0, 0.26, 0.12, 0.89, "#956035");
+      for (const x of [-1, 1]) {
+        part("rock", x, 0.32, -0.59, 0.95, 0.26, 0.42, timber);
+        part("pillar", x, 0.99, -0.59, 0.045, 1.92, 0.045, timber);
+        for (let j = 0; j < 6; j++)
+          part(
+            "block",
+            x + 0.07 * j,
+            0.72 + j * 0.1,
+            -0.62,
+            0.15,
+            1.1 - j * 0.18,
+            0.061,
+            x > 0 ? "#c05037" : "#f1d9b4"
+          );
+        part("block", x - 0.2, 1.84, -0.59, 0.42, 0.18, 0.04, "#d59548");
+      }
+      break;
+    case "starfall":
+      // Astrolabe in the ruined abbey.
+      for (const x of [-1.57, 1.57]) turret(x, 1.28, "#365589");
+      part("pillar", 0, 0.31, 0, 0.56, 0.62, 0.56, stone);
+      for (const a of [-0.62, 0.62])
+        part("ring", 0, 1.59, 0, 1, 1, 1, "#ddb569", a, 1.08, 1.45);
+      part("jewel", 0, 1.59, 0, 0.39, 0.85, 0.39, "#7ffbff", 0, 0, 3);
+      break;
+    case "maze":
+      for (let i = 0; i < 9; i++) {
+        const a = (2 * Math.PI * i) / 9;
+        part(
+          "block",
+          1.64 * Math.sin(a),
+          0.58,
+          0.7 * Math.cos(a),
+          0.33,
+          1.2 + 0.41 * Math.sin(i * 7),
+          0.44,
+          stone,
+          0.09 * Math.sin(i)
+        );
+      }
+      part("pillar", 0, 0.23, 0, 0.76, 0.45, 0.76, trim);
+      part("rock", 0, 0.52, 0, 0.6, 0.18, 0.6, "#693227");
+      for (let i = 0; i < 7; i++)
+        part(
+          "jewel",
+          Math.cos(i) * 0.27,
+          0.88,
+          Math.sin(i) * 0.23,
+          0.13,
+          0.56 + 0.25 * Math.cos(i),
+          0.13,
+          "#ff8031",
+          Math.cos(i) * 0.29,
+          0,
+          2
+        );
+      break;
+    case "spiral":
+      for (let i = -3; i <= 3; i++)
+        part(
+          "rock",
+          i * 0.53,
+          0.38,
+          -0.42,
+          0.75,
+          1.61 - 0.31 * Math.abs(i),
+          0.74,
+          "#504957"
+        );
+      part("block", 0, 0.54, 0.37, 1.13, 1.15, 0.09, "#201c26");
+      for (const sign of [-1, 1]) {
+        part(
+          "block",
+          sign * 0.6,
+          0.57,
+          0.47,
+          0.2,
+          1.4,
+          0.17,
+          timber,
+          sign * 0.13
+        );
+        for (let j = 0; j < 3; j++)
+          part(
+            "jewel",
+            sign * (1.19 + j * 0.23),
+            0.46,
+            0.26,
+            0.23,
+            0.9 - j * 0.13,
+            0.24,
+            "#63d6be",
+            -sign * 0.27 * j,
+            0,
+            1.43
+          );
+      }
+      part("block", 0, 1.21, 0.47, 1.63, 0.19, 0.24, "#9e6741");
+      break;
+    case "gauntlet":
+      for (const x of [-1.36, 1.36]) turret(x, 2.42, "#364352");
+      part("block", 0, 0.78, 0, 2.31, 1.54, 0.61, stone);
+      for (let i = -2; i <= 2; i++)
+        part("block", i * 0.43, 1.68, 0, 0.25, 0.29, 0.52, trim);
+      part("block", 0, 0.64, 0.33, 1.25, 1.3, 0.07, timber);
+      for (let i = -3; i <= 3; i++)
+        part("block", i * 0.17, 0.64, 0.39, 0.055, 1.3, 0.07, "#212031");
+      break;
+  }
   // Offshore outcrops frame the island on ultrawide and portrait screens.
   // A separate sequence preserves the level's existing terrain seed.
   let seedOffshore = 437;
@@ -527,6 +754,50 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
       h * 0.045,
       "#573a30"
     );
+    if (Math.cos(angle * 3) > 0.43 && h > 0.7) {
+      // Gnarled broadleaf with uneven fork heights and a windward crown.
+      for (const dir of [-1, 1]) {
+        const r = h * 0.16 * dir;
+        put(
+          "pillar",
+          x + r * 0.5,
+          base + h * 0.43,
+          z,
+          0.043 * h,
+          0.36 * h,
+          0.042 * h,
+          "#634535",
+          angle,
+          1,
+          -dir * 0.52
+        );
+        put(
+          "rock",
+          x + r * Math.cos(angle),
+          base + h * (0.63 + 0.08 * dir),
+          z - r * Math.sin(angle),
+          h * 0.24,
+          h * 0.27,
+          h * 0.27,
+          foliage,
+          angle,
+          tone
+        );
+      }
+      put(
+        "rock",
+        x + h * 0.06,
+        base + h * 0.86,
+        z,
+        h * 0.26,
+        h * 0.23,
+        h * 0.24,
+        crown,
+        angle,
+        tone
+      );
+      return;
+    }
     put(
       "fir",
       x,
@@ -537,7 +808,8 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
       w * 0.94,
       foliage,
       angle,
-      tone
+      tone,
+      0.13 * Math.cos(angle * 5)
     );
   }
   for (let side = 0; side < 4; side++) {
@@ -613,6 +885,7 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
         rand(),
         1 + rand() * 0.45
       );
+      if (side === 0 && Math.abs(x - ridge) < 2.13) continue;
       if (rand() < 0.61)
         pine(
           x + (side === 2 ? -0.19 : side === 3 ? 0.19 : 0),

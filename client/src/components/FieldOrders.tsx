@@ -157,7 +157,9 @@ export default function FieldOrders({
             {s.breach.damage === 1 ? "life" : "lives"}
           </span>
         )}
-        {s.siegeCast && charging ? (
+        {s.lastStand && s.stats.wave===18 && !s.selectedTowerId && !s.selectedTowerType ? (
+          <span>Build freely · Send wave 19 when ready</span>
+        ) : s.siegeCast && charging ? (
           <button
             className="charge-alert"
             disabled={!counter}

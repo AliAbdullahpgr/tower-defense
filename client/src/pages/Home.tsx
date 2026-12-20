@@ -41,7 +41,7 @@ export default function Home() {
     const onState = (state: GameEngineState) => {
       setGameState({ ...state });
       if (
-        !state.trial &&
+        !state.trial && !state.lastStand &&
         (state.gameState === "playing" || state.gameState === "victory")
       ) {
         const fresh = checkAchievements(state);
@@ -83,9 +83,9 @@ export default function Home() {
     (
       mapId?: import("../game/types").MapId,
       difficulty?: import("../game/types").Difficulty,
-      trial?: import("../game/bosses").BossType
+      trial?: import("../game/bosses").BossType, lastStand=false
     ) => {
-      engineRef.current?.startGame(mapId, difficulty, trial,true);
+      engineRef.current?.startGame(mapId, difficulty, trial,true,lastStand);
       if (!SFX.muted) Music.start();
     },
     []
@@ -97,7 +97,7 @@ export default function Home() {
     engineRef.current?.startGame(
       current?.mapId,
       current?.difficulty,
-      current?.trial
+      current?.trial,false,current?.lastStand
     );
   }, []);
 

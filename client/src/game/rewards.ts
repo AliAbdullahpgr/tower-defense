@@ -238,6 +238,7 @@ export function claimReward(s: GameEngineState, id: string): boolean {
         if (upgrade.matches(tower)) upgrade.apply(tower);
   }
   s.rewards = [];
+  if(s.lastStand)return true;
   const total = readClaims() + 1;
   try {
     localStorage.setItem(storageKey, String(total));

@@ -130,7 +130,7 @@ function ResultScreen({
         ["Enemies Slain", stats.enemiesKilled.toString(), gameUiTheme.success],
         ["Towers Built", stats.towersPlaced.toString(), gameUiTheme.info],
         ["Damage Dealt", Math.round(stats.damageDealt).toLocaleString(), gameUiTheme.danger],
-        ["Waves Cleared", stats.wavesSurvived.toString(), gameUiTheme.violet],
+        ["Waves Cleared", (stats.wavesSurvived-(state.lastStand?18:0)).toString(), gameUiTheme.violet],
       ]
     : [
         ["Wave Reached", `${stats.wave} / ${stats.totalWaves}`, gameUiTheme.warning],
@@ -171,7 +171,7 @@ function ResultScreen({
             lineHeight: 1.4,
           }}>
             {win
-              ? state.trial ? "Boss defeated" : campaignEnding(state)
+              ? state.trial ? "Boss defeated" : state.lastStand?"Five assaults repelled. The palace stands.":campaignEnding(state)
               : state.breach ? state.breach.name+" broke through the palace gates." : "Calderon’s host breached the palace gates."}
           </div>
         </div>
@@ -184,7 +184,7 @@ function ResultScreen({
 
         <BattleReport state={state} />
         <div style={{ marginTop: 14 }}>
-          {state.trial ? <div style={{textAlign:"center",color:"#dfbc85"}}>Boss challenge · Unranked</div> : !saved ? (
+          {state.trial||state.lastStand ? <div style={{textAlign:"center",color:"#dfbc85"}}>{state.lastStand?"Last Stand":"Boss challenge"} · Unranked</div> : !saved ? (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <input
                 type="text"

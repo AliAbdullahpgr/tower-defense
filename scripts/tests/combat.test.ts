@@ -44,7 +44,11 @@ it("starts the trial clock once, after GPU preparation", () => {
 });
 
 // Only substitute the browser clock and audio. All combat runs via GameEngine.loop.
-function launch(map: MapId = "serpentine", difficulty: Difficulty = "normal") {
+function launch(
+  map: MapId = "serpentine",
+  difficulty: Difficulty = "normal",
+  lastStand = false
+) {
   let frame: FrameRequestCallback | undefined;
   let now = 0;
   vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -56,7 +60,7 @@ function launch(map: MapId = "serpentine", difficulty: Difficulty = "normal") {
     frame = undefined;
   });
   const engine = new GameEngine(() => {});
-  engine.startGame(map, difficulty);
+  engine.startGame(map, difficulty, undefined, false, lastStand);
   const state = engine.getState();
   function step() {
     if (!frame) throw Error("No frame scheduled in " + state.gameState);
@@ -242,9 +246,10 @@ it("rejects off-board coordinates without spending gold", () => {
   expect(state.stats.gold).toBe(gold);
 });
 
-it("keeps every configured enemy and ends each boss wave with its leader", () => {
+it("keeps every previewed enemy and ends each boss wave with its leader", () => {
   const { engine, state } = launch();
   for (const wave of WAVE_CONFIGS) {
+    const preview = state.nextWavePreview;
     const offset = state.spawnQueue.length;
     if (offset === 0) engine.startNextWave();
     else {
@@ -252,11 +257,11 @@ it("keeps every configured enemy and ends each boss wave with its leader", () =>
       engine.sendNextWaveDuringWave();
     }
     const queued = state.spawnQueue.slice(offset).map(e => e.type);
-    const expected = wave.enemies.flatMap(g =>
+    const expected = preview.flatMap(g =>
       Array<EnemyType>(g.count).fill(g.type)
     );
     if (wave.bossType) {
-      if (!expected.includes(wave.bossType)) expected.push(wave.bossType);
+      expect(expected).toContain(wave.bossType);
       expect(queued.at(-1)).toBe(wave.bossType);
     }
     expect(queued.sort(), "wave " + wave.waveNumber).toEqual(expected.sort());
@@ -614,4 +619,68 @@ it("plays a boss entrance and the final collapse at a readable tempo at 4x", () 
   for (let i = 0; i < 14; i++) step();
   expect(state.rewards).toHaveLength(3);
   expect(state.speedMultiplier).toBe(4);
+});
+
+it("holds Last Stand for construction and isolates its five waves from campaign progress", () => {
+  const { state: s, engine, step } = launch("serpentine", "normal", true);
+  for (let i = 0; i < 1000; i++) step();
+  expect(s.stats.wave).toBe(18);
+  expect(s.waveInProgress).toBe(false);
+  expect(s.stats.gold).toBe(6000);
+  engine.toggleEndlessMode();
+  expect(s.endlessMode).toBe(false);
+  const spots = [
+    ...(MAP_CONFIGS.serpentine.powerSpots ?? []),
+    ...s.waypoints.slice(1, -1).flatMap(([x, z]) => [
+      [x + 1, z + 1],
+      [x - 1, z - 1],
+      [x + 1, z - 1],
+      [x - 1, z + 1],
+    ]),
+  ];
+  let claims = 0;
+  for (let f = 0; f < 50000 && s.gameState === "playing"; f++) {
+    if (s.rewards.length) {
+      expect(engine.chooseReward(s.rewards[1].id)).toBe(true);
+      claims++;
+    }
+    if (!s.waveInProgress) {
+      for (const [x, z] of spots) {
+        if (s.towers.length >= 14) break;
+        if (engine.canPlaceTower(x, z))
+          engine.placeTower(
+            x,
+            z,
+            (
+              ["lightning", "tesla", "frost", "tesla", "mage", "tesla"] as const
+            )[s.towers.length % 6]
+          );
+      }
+      for (const tower of s.towers) {
+        engine.upgradeTower(tower.id);
+        engine.upgradeTower(tower.id);
+      }
+      engine.startNextWave();
+    }
+    if (f % 25 === 0 && s.enemies.length) {
+      engine.activateAbility("goldRush");
+      if (s.siegeCast || s.enemies.length > 6) {
+        engine.activateAbility("lightningStorm");
+        engine.activateAbility("freezeWave");
+      }
+    }
+    step();
+  }
+  if (process.env.COMBAT_BALANCE)
+    console.log(
+      "Last stand",
+      s.stats.wave,
+      s.stats.lives,
+      s.stats.gold,
+      s.gameState,
+      claims
+    );
+  expect(s.charterResult).toBeUndefined();
+  expect(s.gameState).toBe("victory");
+  expect(claims).toBe(4);
 });

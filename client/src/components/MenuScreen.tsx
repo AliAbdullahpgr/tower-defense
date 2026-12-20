@@ -29,7 +29,7 @@ import { ACHIEVEMENTS, getUnlockedAchievements } from "../game/achievements";
 // ── Types ──────────────────────────────────────────────────
 
 interface MenuScreenProps {
-  onStart: (mapId: MapId, difficulty: Difficulty, trial?: BossType) => void;
+  onStart: (mapId: MapId, difficulty: Difficulty, trial?: BossType, lastStand?: boolean) => void;
 }
 
 interface HighScore {
@@ -326,7 +326,7 @@ export default function MenuScreen({ onStart }: MenuScreenProps) {
                 setSelectedMap={setSelectedMap}
                 selectedDifficulty={selectedDifficulty}
                 setSelectedDifficulty={setSelectedDifficulty}
-                onStart={() => onStart(selectedMap, selectedDifficulty)}
+                onStart={stand => onStart(selectedMap, selectedDifficulty,undefined,stand)}
               />
             )}
             {activeTab === "bosses" && (
@@ -417,8 +417,9 @@ function PlayTab({
   setSelectedMap: (m: MapId) => void;
   selectedDifficulty: Difficulty;
   setSelectedDifficulty: (d: Difficulty) => void;
-  onStart: () => void;
+  onStart: (stand:boolean) => void;
 }) {
+  const [stand,setStand]=useState(false);
   const [rank]=useState(loadRank);
   const [ranger,setRanger]=useState(prefersRanger);
   return (
@@ -434,10 +435,10 @@ function PlayTab({
           <div>
             <h2>{MAP_LABELS[selectedMap].name}</h2>
             <p>
-              {charters[selectedMap].story}{" "}
-              <b>{savedCharter(selectedMap)?"♛ ":""}{charters[selectedMap].goal} · +60 gold</b>
+              {stand ? <>Calderon is at the gates. Spend <b>6,000 gold</b> to hold waves 19–23. Build at your own pace, then send the first wave.</> : <>{charters[selectedMap].story}{" "}
+              <b>{savedCharter(selectedMap)?"♛ ":""}{charters[selectedMap].goal} · +60 gold</b></>}
             </p>
-            <Legacy/>
+            {stand?<b>Unranked · No campaign progress</b>:<Legacy/>}
 
           </div>
           <span
@@ -488,10 +489,13 @@ function PlayTab({
             </button>
           ))}
         </div>
-        <p>{DIFFICULTY_LABELS[selectedDifficulty].desc}</p>
-        <button className="start" onClick={onStart}>
+        <div className="campaign-mode" role="group" aria-label="Game mode">
+          <button aria-pressed={!stand} onClick={()=>setStand(false)}>Campaign</button>
+          <button aria-pressed={stand} onClick={()=>setStand(true)}>Last Stand</button>
+        </div>
+        <button className="start" onClick={()=>onStart(stand)}>
           <Swords size={19} />
-          Begin the Battle
+          {stand?"Defend the Palace":"Begin the Battle"}
         </button>
       </section>
     </motion.div>
