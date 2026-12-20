@@ -66,7 +66,11 @@ function freeAsset(gltf: GLTF) {
 
 function createActor(asset: GLTF, rig: Rig, type: string) {
   const model = clone(asset.scene);
-  let cadence=0;
+  let cadence = 0;
+  const ranged = type === 'archer';
+  const heavy = type === 'hero' || type === 'paladin' || type === 'golem';
+  const windup = ranged ? 240 : heavy ? 310 : 215;
+  const recovery = ranged ? 245 : heavy ? 355 : 270;
   const group = new THREE.Group();
   group.add(model);
   model.scale.setScalar(rig[1]);
@@ -146,16 +150,37 @@ function createActor(asset: GLTF, rig: Rig, type: string) {
   const effects = !authored || serpent ? null : type === 'bossDragon' || type === 'dragon'
     ? dragonEffects(model, type === 'dragon') : bossEffects(model, type as Enemy['type']);
   let current: THREE.AnimationAction | undefined;
-  let lastX = NaN,
-    lastY = NaN,
-    still = 0,
-    previousAttack = 0,
-    attackLeft = 0;
-  function pose(u: Enemy | AlliedUnit, root: THREE.Object3D, tint: THREE.Color, blend: number, dt: number, road: Array<[number,number]>, time: number) {
+  let lastX = NaN, lastY = NaN, still = 0, lastHp = Infinity, recoil = 0, yaw = NaN;
+  function pose(
+    u: Enemy | AlliedUnit, root: THREE.Object3D, tint: THREE.Color, blend: number,
+    dt: number, road: Array<[number,number]>, time: number, reduced: boolean,
+    opponent: AlliedUnit | undefined
+  ) {
     const e = 'isBoss' in u ? u : null;
-    if(!cadence)cadence=.93+(Array.from(u.id).reduce((n,c)=>n+c.charCodeAt(0),0)%15)/100;
+    const ally = 'attackTimer' in u ? u : null;
+    if (!cadence) cadence = .93 + (Array.from(u.id).reduce((n,c)=>n+c.charCodeAt(0),0)%15)/100;
+    const moved = Number.isFinite(lastX) && (lastX !== u.x || lastY !== u.y);
+    still = moved ? 0 : still + dt;
+    lastX = u.x;
+    lastY = u.y;
+    if (lastHp !== Infinity && u.hp < lastHp && (ally || (opponent && e?.hitFlash))) recoil = 1;
+    else recoil = Math.max(0, recoil - dt / .19);
+    lastHp = u.hp;
+
+    // Sample on simulation time. The guard's counter clock also drives its opponent.
+    const remaining = ally?.attackTimer ?? opponent?.counterMs ?? 0;
+    const elapsed = (ally?.attackCooldown ?? 1050) - remaining;
+    const engaged = ally ? ally.targetId : opponent;
+    const striking = engaged && !moved && remaining > 0 && attack !== idle &&
+      (remaining < windup || elapsed < recovery);
+    const beat = elapsed < recovery ? elapsed / recovery : -remaining / windup;
+    const heading = opponent ? Math.atan2(opponent.x - u.x, opponent.y - u.y) : root.rotation.y;
+    const turn = heading - yaw;
+    if (!Number.isFinite(yaw) || reduced || authored || (!ally && !opponent)) yaw = heading;
+    else if (!e?.frozen && !e?.dying)
+      yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * (striking ? 35 : 19)));
     group.position.copy(root.position);
-    group.rotation.set(0, root.rotation.y, e?.dying ? root.rotation.z : 0);
+    group.rotation.set(0, yaw, e?.dying ? root.rotation.z : 0, 'YXZ');
     group.scale.copy(root.scale);
     if (!e?.isFlying) group.position.y = 0.018;
     for (const [original, instance] of materials) {
@@ -167,38 +192,44 @@ function createActor(asset: GLTF, rig: Rig, type: string) {
     }
     regalia?.update(e?.frozen || e?.dying ? 0 : dt, tint, blend);
     effects?.restore();
-    const moved = lastX !== u.x || lastY !== u.y;
-    still = moved ? 0 : still + dt;
-    lastX = u.x;
-    lastY = u.y;
-    if ('attackTimer' in u) {
-      // The engine resets this timer on impact and pauses it outside melee range.
-      attackLeft = u.attackTimer > previousAttack ? 0.45 : Math.max(0, attackLeft - dt);
-      previousAttack = u.attackTimer;
-    }
-    const attacking = attackLeft > 0 && !moved;
-    const next = attacking ? attack : still > 0.095 ? idle : u.speed > 1.55 ? run : walk;
+    const stationary = (!current && !moved) || still > .095;
+    const next = striking ? attack : stationary ? idle : u.speed > 1.55 ? run : walk;
     if ((!e?.frozen && !e?.dying) || !current) {
       if (current !== next) {
-        current?.fadeOut(0.085);
+        const fade = striking && beat >= 0 ? .035 : .095;
+        current?.fadeOut(fade);
         next.reset().play();
-        if (current) next.fadeIn(0.085);
-        else next.time = u.walkCycle * next.getClip().duration;
+        if (current) next.fadeIn(fade);
+        if (next === idle || !current)
+          next.time = ((u.walkCycle + (cadence - .93) * 6) % 1) * next.getClip().duration;
         current = next;
       }
-      const rate =
-        authored ? Math.min(1.6, Math.max(.75, u.speed)) : next === attack
-          ? next.getClip().duration / 0.45
-          : next === idle
-            ? 1
-            : Math.min(1.65, Math.max(0.5, u.speed * (next === run ? 0.6 : 1)));
-      mixer.update(dt * rate * (authored||attacking?1:cadence));
-      if(!e){
-        const lunge=Math.sin(Math.PI*attackLeft/.45);
-        group.rotation.x=.16*lunge;
-        group.position.x+=Math.sin(group.rotation.y)*lunge*.08;
-        group.position.z+=Math.cos(group.rotation.y)*lunge*.08;
+      if (striking) {
+        // The hooded rogue clip contains four releases. Use just the first.
+        // For the knight rig the hand reaches full extension at 58% of the chop.
+        const contact = ranged ? .018 : attack.getClip().name === '1H_Melee_Attack_Chop' ? .58 : .5;
+        const finish = ranged ? .25 : 1;
+        attack.time = attack.getClip().duration * (beat < 0
+          ? contact * (1 + beat)
+          : contact + (finish - contact) * beat);
+        attack.timeScale = 0;
+      } else {
+        next.timeScale = authored ? THREE.MathUtils.clamp(u.speed, .75, 1.6)
+          : cadence * (next === idle ? 1 : THREE.MathUtils.clamp(u.speed * (next === run ? .6 : 1), .5, 1.65));
       }
+      // Keep transition durations independent of stride speed.
+      mixer.update(dt);
+    }
+    if (!reduced && !authored && !e?.dying && !e?.frozen && (ally || opponent)) {
+      const brace = striking && beat < 0 ? Math.sin(-beat * Math.PI) : 0;
+      const drive = striking ? THREE.MathUtils.smoothstep(beat, -.28, 0) *
+        (1 - THREE.MathUtils.smoothstep(beat, .12, 1)) : 0;
+      const flinch = Math.sin(Math.PI * recoil * recoil);
+      const weight = ranged ? -.045 : heavy ? .125 : .085;
+      group.translateZ(drive * weight - brace * .03 - flinch * .05);
+      group.rotation.x = drive * weight - brace * .055 - flinch * .105;
+      group.rotation.y += (ranged ? .045 : .155) * (drive - brace);
+      group.rotation.z = .04 * flinch;
     }
     if (effects && e) effects.update(e);
     if (serpent && e) serpent.update(e,road,time);
@@ -246,7 +277,19 @@ export function makeUnitAssets(parent: THREE.Group) {
     if(rig?.[0].startsWith('bosses/'))request(rig[0]);
   }
   let road: Array<[number,number]> = [];
-  function begin(time: number, path: Array<[number,number]>) {
+  const motion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const duels = new Map<string, AlliedUnit>();
+  const targets = new Map<string, Enemy>();
+  function begin(time: number, path: Array<[number,number]>, guards: AlliedUnit[], foes: Enemy[]) {
+    targets.clear();
+    if (guards.length) for (const foe of foes) targets.set(foe.id, foe);
+    duels.clear();
+    for (const guard of guards) {
+      if (!guard.alive || !guard.targetId || guard.type === 'archer' || duels.has(guard.targetId)) continue;
+      const foe = targets.get(guard.targetId);
+      if (foe && !foe.isBoss && !foe.isFlying && Math.hypot(foe.x - guard.x, foe.y - guard.y) <= guard.range)
+        duels.set(guard.targetId, guard);
+    }
     road = path;
     dt = Math.max(0, Math.min(0.1, time - previous));
     previous = time;
@@ -266,7 +309,7 @@ export function makeUnitAssets(parent: THREE.Group) {
       parent.add(actor.group);
     }
     actor.seen = true;
-    actor.pose(u, root, tint, blend, dt, road, previous);
+    actor.pose(u, root, tint, blend, dt, road, previous, !!motion && motion.matches, duels.get(u.id));
     return true;
   }
   // The court herald keeps watch between the two gate towers.

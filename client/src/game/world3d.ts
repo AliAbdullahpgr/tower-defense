@@ -1,5 +1,6 @@
 import { bossInfo, bossPhase } from "./bosses";
 import { createKingdom } from "./kingdom";
+import { createAtmosphere } from "./atmosphere3d";
 import { createCourt } from "./court3d";
 import * as T from "three";
 import { terrain3d } from "./terrain3d";
@@ -49,13 +50,24 @@ export function createWorld(canvas: HTMLCanvasElement) {
   // Project into logical HUD pixels independently of the GPU drawing buffer.
   let expandX = 1,
     expandY = 1;
-  let resolution = 1,
+  let resolution = alpha ? 1 : 0.88,
     lastSample = 0,
     frames = 0,
     slow = 0,
     fast = 0,
     shadowFrame = 0;
   const stats = new URLSearchParams(location.search).has("fps");
+  const diagnostics = stats && !alpha ? document.createElement("output") : null;
+  const gpu = diagnostics && gl.getExtension("WEBGL_debug_renderer_info");
+  const gpuName = gpu ? gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL) : "";
+  if (diagnostics) {
+    diagnostics.style.cssText =
+      "position:absolute;left:6px;top:6px;background:#102531eb;color:white;padding:5px 9px;font:12px monospace;z-index:2;pointer-events:none;max-width:90%";
+    diagnostics.textContent = "Measuring frames…";
+    canvas.parentElement!.append(diagnostics);
+  }
+  let previousFrame = 0;
+  const durations: number[] = [];
   function resize() {
     const w = canvas.clientWidth || W,
       h = canvas.clientHeight || H;
@@ -77,6 +89,10 @@ export function createWorld(canvas: HTMLCanvasElement) {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
+  const atmosphere = alpha ? null : createAtmosphere(scene);
+  const overcast = new T.Color(0x819ab8);
+  const shade = new T.Color(0xcde1ff);
+  let lastLight = performance.now();
   if (!alpha) scene.background = new T.Color(0xbce3eb);
   // Keep the cloud layer below the islands and batch its lobes into one draw.
   const clouds = new T.InstancedMesh(
@@ -129,6 +145,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
     return mesh;
   }
   const radius = ring(0.987, 1, 0.91),
+    shock = ring(0.955, 1, 0.95),
+    portal = ring(0.958, 1, 0.95),
     heroRing = ring(0.39, 0.455, 0.99),
     wardRing = ring(1.39, 1.45, 0.8),
     targetRing = ring(0.42, 0.49, 1),
@@ -153,7 +171,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
 
   const sun = new T.DirectionalLight(0xffefd0, 2.15);
   sun.target.position.set(9, 0, 6);
-  sun.position.set(0, 15, 12);
+  sun.position.set(-3, 12, 13);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, {
     left: -12,
@@ -202,10 +220,11 @@ export function createWorld(canvas: HTMLCanvasElement) {
     color.setHex(hex).multiplyScalar(intensity);
     hues.setXYZ(lamps++, color.r, color.g, color.b);
   }
+  const twilight = new T.Color(0x344661);
   const mist = new T.FogExp2(0xd3e7ec, 0.008);
   if (!alpha) scene.fog = mist;
-  const sunset = new T.Color(0xffae68),
-    noon = new T.Color(0xfff0d9);
+  const sunset = new T.Color(0xff9557),
+    noon = new T.Color(0xffdda2);
   const kingdom = createKingdom();
   const court = createCourt();
   scene.add(court.mesh);
@@ -222,7 +241,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
   scene.add(
     sun,
     sun.target,
-    new T.HemisphereLight(0xfffaff, 0xb0a0a2, 1.65),
+    new T.HemisphereLight(0xb5d7ff, 0x866477, 1.22),
     units.group,
     towers.group,
     sparks
@@ -259,6 +278,12 @@ export function createWorld(canvas: HTMLCanvasElement) {
           depth + Math.abs(forward * Math.cos(b)) / tan
         );
       }
+    // At close range the map corners no longer determine the orbit radius.
+    distance = T.MathUtils.lerp(
+      distance,
+      32,
+      T.MathUtils.smoothstep(zoom, 1.15, 2.4)
+    );
     camera.position
       .setFromSphericalCoords(distance / Math.min(zoom, 5.6), b, a)
       .add(focus);
@@ -297,8 +322,10 @@ export function createWorld(canvas: HTMLCanvasElement) {
     magnification: number,
     id?: string
   ) {
+    takeControl();
     manual = true;
     turn = undefined;
+    yawLeft = pitchLeft = zoomLeft = 0;
     tracking = id;
     const delta = T.MathUtils.euclideanModulo(yaw - angle + 180, 360) - 180;
     flight = {
@@ -369,7 +396,20 @@ export function createWorld(canvas: HTMLCanvasElement) {
     if (zoom > 2.2 || tracking) travel(9, 6, -13, 48, 1);
     else travel(x / C, y / C, angle, 61, 3.45);
   }
+  // Only an idle overview gets the entrance shot. Any input takes the
+  // camera back immediately, including a pointer-down before a drag begins.
+  let lastInput = -Infinity;
+  let shown: string | undefined;
+  let reveal:
+    | { origin: T.Vector3; angle: number; zoom: number; tilt: number }
+    | undefined;
+  function takeControl() {
+    lastInput = performance.now();
+    reveal = undefined;
+  }
   function flip() {
+    yawLeft = pitchLeft = zoomLeft = 0;
+    takeControl();
     flight = tracking = undefined;
     manual = true;
     if (reduced.matches) {
@@ -380,6 +420,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
     turn = { start: performance.now(), angle };
   }
   function reset() {
+    yawLeft = pitchLeft = zoomLeft = 0;
+    takeControl();
     flight = tracking = undefined;
     turn = undefined;
     manual = true;
@@ -389,6 +431,11 @@ export function createWorld(canvas: HTMLCanvasElement) {
     tilt = 48;
     position();
   }
+  let yawLeft = 0,
+    pitchLeft = 0,
+    zoomLeft = 0,
+    anchorX = 0,
+    anchorY = 0;
   function gesture(
     x: number,
     y: number,
@@ -401,6 +448,31 @@ export function createWorld(canvas: HTMLCanvasElement) {
     manual = true;
     turn = undefined;
     flight = tracking = undefined;
+    takeControl();
+    if (reduced.matches || dx || dy) {
+      yawLeft = pitchLeft = zoomLeft = 0;
+      applyGesture(x, y, dx, dy, scale, yaw, pitch);
+      return;
+    }
+    anchorX = x;
+    anchorY = y;
+    yawLeft += yaw;
+    pitchLeft += pitch;
+    zoomLeft += Math.log(scale);
+  }
+  function applyGesture(
+    x: number,
+    y: number,
+    dx: number,
+    dy: number,
+    scale = 1,
+    yaw = 0,
+    pitch = 0
+  ) {
+    manual = true;
+    turn = undefined;
+    flight = tracking = undefined;
+    takeControl();
     const before = pick(x - dx, y - dy);
     zoom = T.MathUtils.clamp(zoom * scale, 0.58, 10);
     angle += yaw;
@@ -432,7 +504,84 @@ export function createWorld(canvas: HTMLCanvasElement) {
       scene.add(land);
       map = s.mapId;
     }
-    const elapsed = (performance.now() - start) / 1000;
+    const stamp = performance.now();
+    if (yawLeft || pitchLeft || zoomLeft) {
+      const f = 1 - Math.exp(-Math.min(70, stamp - lastLight) / 45);
+      const ease =
+        Math.abs(yawLeft) + Math.abs(pitchLeft) + 100 * Math.abs(zoomLeft) <
+        0.025
+          ? 1
+          : f;
+      applyGesture(
+        anchorX,
+        anchorY,
+        0,
+        0,
+        Math.exp(zoomLeft * ease),
+        yawLeft * ease,
+        pitchLeft * ease
+      );
+      yawLeft *= 1 - ease;
+      pitchLeft *= 1 - ease;
+      zoomLeft *= 1 - ease;
+    }
+    const elapsed = (stamp - start) / 1000;
+    const leader = s.arrivalId
+      ? s.enemies.find(e => e.id === s.arrivalId)
+      : undefined;
+    const entering =
+      leader &&
+      !leader.dying &&
+      !leader.reached &&
+      leader.alive &&
+      !leader.frozen;
+    const arrivalProgress = entering ? (leader.bossTime ?? 0) / 1850 : 1;
+    if (leader && leader.id !== shown) {
+      shown = leader.id;
+      if (
+        !alpha &&
+        !reduced.matches &&
+        arrivalProgress < 0.25 &&
+        stamp - lastInput > 1100 &&
+        !flight &&
+        !turn &&
+        !tracking &&
+        !s.command &&
+        !s.selectedTowerId &&
+        !s.selectedTowerType &&
+        zoom <= 1.12 &&
+        focus.distanceToSquared(point.set(9, 0, 6)) < 1 &&
+        !s.enemies.some(e => e !== leader && e.alive && !e.dying)
+      ) {
+        manual = true;
+        reveal = { origin: focus.clone(), angle, tilt, zoom };
+      }
+    }
+    if (reveal) {
+      const f = reveal;
+      if (!leader || arrivalProgress >= 1 || reduced.matches) {
+        focus.copy(f.origin);
+        angle = f.angle;
+        tilt = f.tilt;
+        zoom = f.zoom;
+        reveal = undefined;
+      } else if (s.command || s.selectedTowerType || s.selectedTowerId)
+        takeControl();
+      else {
+        const k =
+          T.MathUtils.smoothstep(arrivalProgress, 0, 0.34) *
+          (1 - T.MathUtils.smoothstep(arrivalProgress, 0.68, 1));
+        focus.lerpVectors(
+          f.origin,
+          point.set(leader.x / C, 0.45, leader.y / C),
+          k
+        );
+        angle = f.angle + (38 + arrivalProgress * 16) * k;
+        tilt = T.MathUtils.lerp(f.tilt, 64, k);
+        zoom = T.MathUtils.lerp(f.zoom, 2.28, k);
+      }
+      position();
+    }
     if (s.selectedTowerType || s.command) {
       manual = true;
       flight = tracking = undefined;
@@ -442,8 +591,14 @@ export function createWorld(canvas: HTMLCanvasElement) {
         s.enemies.find(
           e => e.id === tracking && e.alive && !e.dying && !e.reached
         ) ?? s.alliedUnits.find(u => u.id === tracking && u.alive);
-      if (!unit) travel(9, 6, -13, 48, 1);
-      else if (flight) flight.target.set(unit.x / C, 0, unit.y / C);
+      if (
+        !unit &&
+        !s.enemies.some(e => e.id === tracking && e.dying && e.isBoss)
+      )
+        travel(9, 6, -13, 48, 1);
+      else if (!unit) {
+        /* hold a followed boss for the collapse */
+      } else if (flight) flight.target.set(unit.x / C, 0, unit.y / C);
       else {
         focus.x = unit.x / C;
         focus.z = unit.y / C;
@@ -485,11 +640,27 @@ export function createWorld(canvas: HTMLCanvasElement) {
     time += (dt * s.speedMultiplier) / 1000;
     const dusk =
       alpha || reduced.matches ? 0 : 0.5 - 0.5 * Math.cos(elapsed * 0.083);
-    sun.color.copy(noon).lerp(sunset, dusk * 0.78);
-    sun.intensity = 2.22 - dusk * 0.86;
-    mist.density = 0.006 + dusk * 0.006;
+    const showers =
+      atmosphere?.update(
+        s,
+        Math.min(0.1, (stamp - lastLight) / 1000),
+        reduced.matches,
+        land?.userData.roadMaterial
+      ) ?? 0;
+    lastLight = stamp;
+    clouds.material.color.setHex(0xf4fcff).lerp(overcast, 0.48 * showers);
+    sun.color
+      .copy(noon)
+      .lerp(sunset, dusk * 0.78)
+      .lerp(shade, showers * 0.74);
+    sun.intensity = 2.45 - dusk * 1.22 - showers * 0.42;
+    mist.density = 0.006 + dusk * 0.006 + showers * 0.003;
+    mist.color.setHex(0x81aabc).lerp(twilight, dusk);
     if (!alpha)
-      (scene.background as T.Color).setHex(0xbce3eb).lerp(sunset, 0.34 * dusk);
+      (scene.background as T.Color)
+        .setHex(0x82b7c8)
+        .lerp(twilight, 0.92 * dusk)
+        .lerp(overcast, showers * 0.68);
     lamps = 0;
     for (const [x, y, z] of land?.userData.lamps ?? [])
       shine(
@@ -497,7 +668,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
         y + 0.015,
         z + 0.045,
         0xffb344,
-        1.2 + dusk + 0.15 * Math.sin(elapsed * 7 + x)
+        1.5 + 2 * dusk + 0.15 * Math.sin(elapsed * 7 + x)
       );
     for (const tower of s.towers) {
       const x = tower.col + 0.5,
@@ -521,6 +692,34 @@ export function createWorld(canvas: HTMLCanvasElement) {
     towers.update(s, time, preview);
     sparks.count = 0;
     court.update(s, time, reduced.matches, spark, shine);
+    shock.visible = portal.visible = false;
+    if (leader && arrivalProgress < 1 && !reduced.matches) {
+      const [cx, cz] = s.waypoints[0];
+      const x = cx + 0.2,
+        z = cz + 0.5;
+      const accent = bossInfo(leader.type)?.accent ?? "#ff903f";
+      const fade = Math.sin(Math.PI * arrivalProgress) ** 0.5;
+      const r = fade * 1.46;
+      portal.visible = true;
+      portal.material.color.set(accent);
+      portal.rotation.set(0, Math.PI / 2, 0);
+      portal.position.set(x, 0.88, z);
+      portal.scale.setScalar(r);
+      portal.material.opacity = 0.84 * fade;
+      shine(x, 0.95, z, portal.material.color.getHex(), 3 * fade);
+      for (let i = 0; i < 46; i++) {
+        const theta = i * 2.4 + arrivalProgress * 3;
+        const radius =
+          r * (1 + 0.09 * Math.sin(theta * 6 + arrivalProgress * 5));
+        spark(
+          (x + 0.48 * ((i * 0.34 + arrivalProgress) % 1)) * C,
+          (z + radius * Math.cos(theta)) * C,
+          0.88 + radius * Math.sin(theta),
+          fade * (i % 4 === 0 ? 0.078 : 0.034),
+          i % 3 === 0 ? "#ffe498" : accent
+        );
+      }
+    }
     wardRing.visible = false;
     if (s.ward && s.ward.left > 0) {
       const { x, y, triggered, left } = s.ward;
@@ -611,7 +810,22 @@ export function createWorld(canvas: HTMLCanvasElement) {
       if (a.alive && a.towerId === "royal-guard") {
         heroRing.visible = true;
         heroRing.position.set(a.x / C, 0.077, a.y / C);
-        heroRing.material.color.setHex(0xffde56);
+        heroRing.material.color.setHex(s.heroShieldMs ? 0x7cfaff : 0xffde56);
+        if (s.heroShieldMs) {
+          shine(a.x / C, 0.51, a.y / C, 0x71e5ff, 1.35);
+          for (let j = 0; j < 30; j++) {
+            const h = j / 30;
+            const theta = j * 2.4 + (reduced.matches ? 0 : elapsed * 2.5);
+            const r = C * 0.59 * Math.sqrt(1 - h * h);
+            spark(
+              a.x + Math.cos(theta) * r,
+              a.y + Math.sin(theta) * r,
+              0.06 + h * 1.15,
+              0.047,
+              j % 3 ? "#82efff" : "#f3fffe"
+            );
+          }
+        }
         for (let i = 0; i < 4; i++) {
           const theta = (i * Math.PI) / 2 + (reduced.matches ? 0 : time * 0.92);
           spark(
@@ -656,6 +870,35 @@ export function createWorld(canvas: HTMLCanvasElement) {
       if (e.dying && !reduced.matches) {
         const u = 1 - e.dyingTimer / 300;
         const size = e.isBoss ? 2.25 : 1;
+        if (e.isBoss) {
+          const accent = bossInfo(e.type)?.accent ?? e.color;
+          shock.visible = true;
+          shock.material.color.set(accent);
+          shock.position.set(e.x / C, 0.097, e.y / C);
+          shock.scale.setScalar(0.28 + 2.18 * (1 - (1 - u) ** 3));
+          shock.material.opacity = 0.91 * (1 - u);
+          shine(
+            e.x / C,
+            0.62,
+            e.y / C,
+            shock.material.color.getHex(),
+            4.5 * (1 - u)
+          );
+          for (let j = 0; j < 42; j++) {
+            const v = Math.max(0, (u - 0.006 * j) / (1 - 0.006 * j));
+            const distance = C * (0.15 + v * (1.15 + 0.23 * (j % 6)));
+            const theta = j * 2.39996;
+            const h =
+              0.09 + (0.74 + 0.28 * (j % 5)) * 4 * v * (1 - v) + 0.4 * (1 - v);
+            spark(
+              e.x + Math.cos(theta) * distance,
+              e.y + Math.sin(theta) * distance,
+              h,
+              0.124 * (1 - v),
+              j % 2 ? accent : "#fff3ae"
+            );
+          }
+        }
         for (let i = 0; i < (e.isBoss ? 40 : 9); i++) {
           const r = C * size * u * (0.34 + 0.12 * (i % 4));
           spark(
@@ -831,14 +1074,30 @@ export function createWorld(canvas: HTMLCanvasElement) {
     renderer.shadowMap.needsUpdate =
       shadowFrame++ % (resolution < 0.9 ? 4 : 2) === 0;
     const now = performance.now();
-    if (!lastSample || now - lastSample > 3500) {
+    if (!lastSample || now - previousFrame > 1000) {
+      durations.length = 0;
       lastSample = now;
-      frames = 0;
+      frames = -1;
     }
+    if (diagnostics && previousFrame && now !== lastSample)
+      durations.push(now - previousFrame);
+    previousFrame = now;
     frames++;
     if (!alpha && now - lastSample >= 1500) {
       const fps = (frames * 1000) / (now - lastSample);
-      if (stats) canvas.setAttribute("aria-label", Math.round(fps) + " fps");
+      if (diagnostics) {
+        durations.sort((a, b) => a - b);
+        const p95 = durations[Math.floor(durations.length * 0.95)] || 0;
+        diagnostics.textContent = [
+          fps.toFixed(1) + " fps",
+          "p95 " + p95.toFixed(1) + " ms",
+          canvas.width + "×" + canvas.height,
+          renderer.info.render.calls + " draws",
+          Math.round(renderer.info.render.triangles / 1000) + "k triangles",
+          gpuName,
+        ].join(" · ");
+        durations.length = 0;
+      }
       slow = fps < 49 ? slow + 1 : 0;
       fast = fps > 57 ? fast + 1 : 0;
       const next =
@@ -892,21 +1151,13 @@ export function createWorld(canvas: HTMLCanvasElement) {
     ctx.restore();
     drawWaveAnnouncement(ctx, s);
     drawBossBar(ctx, s);
-    if (stats && !alpha) {
-      ctx.save();
-      ctx.font = "bold 19px monospace";
-      ctx.fillStyle = "#102531";
-      ctx.fillRect(0, 0, 102, 30);
-      ctx.fillStyle = "white";
-      ctx.fillText(canvas.getAttribute("aria-label") ?? "FPS", 8, 22);
-      ctx.restore();
-    }
   }
   return {
     render,
     project,
     pick,
     gesture,
+    takeControl,
     flip,
     zone,
     landmark,
@@ -919,6 +1170,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
         radius,
         wardRing,
         targetRing,
+        shock,
+        portal,
         heroRing,
         bossRing,
         spellRing,
@@ -942,6 +1195,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
       sparks.material.dispose();
       sparks.dispose();
       sun.shadow.dispose();
+      atmosphere?.dispose();
+      diagnostics?.remove();
       observer.disconnect();
       renderer.dispose();
     },

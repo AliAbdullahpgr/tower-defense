@@ -6,13 +6,16 @@ export const gameUiFonts = {
   numbers: "'Nunito', sans-serif",
 } as const;
 export const gameUiTheme = {
-  page: "#0c1223", // Deeper, slightly blueish dark stone theme
-  surface: "rgba(17, 26, 48, 0.95)",
-  surfaceStrong: "rgba(32, 46, 73, 0.98)",
+  page: "#0a1820",
+  enamel:
+    'url("/art/hammered.svg"),radial-gradient(ellipse at 50% -25%,#315552,#122d32 54%,#0a1b24)',
+  veil: "radial-gradient(ellipse at 50% 42%,#07252c38,#040e19bb)",
+  surface: "#10262b",
+  surfaceStrong: "#183638",
   surfaceSoft: "rgba(20, 32, 40, 0.7)",
   surfaceTint: "rgba(176, 156, 124, 0.04)",
   surfaceMuted: "rgba(28, 45, 54, 0.4)",
-  border: "rgba(92, 137, 148, 0.2)",
+  border: "#b7905470",
   borderStrong: "rgba(176, 156, 124, 0.35)",
   accent: "#edbc70",
   accentStrong: "#ffe4a0",
@@ -22,15 +25,15 @@ export const gameUiTheme = {
   text: "#e8edf7",
   textStrong: "#fff3dc",
   textBright: "#ffffff",
-  muted: "#b5bfd2",
-  mutedSoft: "#4a6b6b",
-  success: "#38b056",
+  muted: "#c3d5cf",
+  mutedSoft: "#a3bcb8",
+  success: "#86d9bc",
   successSoft: "rgba(56, 176, 86, 0.12)",
   warning: "#df9119",
   warningSoft: "rgba(223, 145, 25, 0.12)",
-  danger: "#d93b3b",
+  danger: "#f29778",
   dangerSoft: "rgba(217, 59, 59, 0.12)",
-  info: "#3676db",
+  info: "#9fcde5",
   infoSoft: "rgba(54, 118, 219, 0.12)",
   violet: "#9074d6",
   violetSoft: "rgba(144, 116, 214, 0.12)",
@@ -40,8 +43,8 @@ export const gameUiTheme = {
   shadowSoft: "0 3px 8px rgba(0, 0, 0, 0.4)",
   glow: "0 0 16px rgba(237, 188, 112, 0.2)",
   glowStrong: "0 0 24px rgba(237, 188, 112, 0.3)",
-  radius: 4,     // Sharp classic corners
-  radiusLg: 6,   // Slightly larger classic corners
+  radius: 4, // Sharp classic corners
+  radiusLg: 6, // Slightly larger classic corners
 } as const;
 
 export function panelStyle(options?: {
@@ -50,13 +53,14 @@ export function panelStyle(options?: {
   glow?: boolean;
 }): CSSProperties {
   return {
-    background: options?.tint || gameUiTheme.surface,
+    background: options?.tint || gameUiTheme.enamel,
     border: `2px solid ${gameUiTheme.border}`,
     borderRadius: `${gameUiTheme.radius}px`,
-    boxShadow: `inset 0 0 40px rgba(0,0,0,0.5), ${options?.glow
+    boxShadow: `inset 0 0 40px rgba(0,0,0,0.5), ${
+      options?.glow
         ? `${gameUiTheme.shadowSoft}, ${gameUiTheme.glow}`
         : gameUiTheme.shadowSoft
-      }`,
+    }`,
     padding: options?.padding || "10px",
   };
 }
@@ -68,13 +72,11 @@ export function cardStyle(options?: {
   const color = options?.color || gameUiTheme.accent;
   return {
     background: options?.selected
-      ? `linear-gradient(180deg, ${color}15, rgba(17, 26, 48, 0.95))`
-      : "linear-gradient(180deg, rgba(24, 36, 44, 0.8), rgba(17, 26, 48, 0.95))",
+      ? `linear-gradient(180deg, ${color}15, #10262b)`
+      : "linear-gradient(180deg, rgba(24, 36, 44, 0.8), #10262b)",
     border: `2px solid ${options?.selected ? color : gameUiTheme.border}`,
     borderRadius: "4px",
-    boxShadow: options?.selected
-      ? `0 2px 12px ${color}10`
-      : "none",
+    boxShadow: options?.selected ? `0 2px 12px ${color}10` : "none",
     transition: "all 0.2s ease",
   };
 }
@@ -104,7 +106,9 @@ export function chipStyle(options?: {
     borderRadius: "2px",
     padding: size === "sm" ? "2px 6px" : "4px 10px",
     border: `1px solid ${options?.active ? color : gameUiTheme.border}`,
-    background: options?.background || (options?.active ? `${color}10` : "rgba(20, 50, 50, 0.3)"),
+    background:
+      options?.background ||
+      (options?.active ? `${color}10` : "rgba(20, 50, 50, 0.3)"),
     color: options?.active ? color : gameUiTheme.muted,
     fontSize: size === "sm" ? "9px" : "10px",
     fontWeight: 500,
@@ -119,13 +123,14 @@ export function buttonStyle(
   const map = {
     accent: {
       color: "#39250d",
-      background: "var(--gilt)",
+      background: "linear-gradient(#ffe6a8,#e6ae58)",
       border: `2px solid ${gameUiTheme.accentStrong}`,
       shadow: `inset 0 1px 0 rgba(255,255,255,0.2), ${gameUiTheme.glow}`,
     },
     soft: {
       color: gameUiTheme.text,
-      background: "linear-gradient(180deg, rgba(38, 56, 64, 0.8), rgba(20, 32, 40, 0.9))",
+      background:
+        "linear-gradient(180deg, rgba(38, 56, 64, 0.8), rgba(20, 32, 40, 0.9))",
       border: `2px solid ${gameUiTheme.borderStrong}`,
       shadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
     },
@@ -150,12 +155,15 @@ export function buttonStyle(
   } as const;
 
   return {
-    ...map[kind],
+    color: map[kind].color,
+    border: map[kind].border,
+    background: map[kind].background,
+    boxShadow: map[kind].shadow,
     borderRadius: "4px",
     padding: "6px 14px",
     fontFamily: gameUiFonts.body,
-    fontSize: "11px",
-    fontWeight: 500,
+    fontSize: "14px",
+    fontWeight: 800,
     cursor: "pointer",
     transition: "all 0.18s ease",
   };
@@ -168,6 +176,6 @@ export function metricValueStyle(color?: string): CSSProperties {
     fontSize: "14px",
     fontWeight: 600,
     lineHeight: 1,
-    textShadow: `0 0 8px ${(color || gameUiTheme.accent)}25`,
+    textShadow: `0 0 8px ${color || gameUiTheme.accent}25`,
   };
 }

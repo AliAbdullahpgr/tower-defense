@@ -67,3 +67,14 @@ it("persists captain progression across runs only on successful claims", () => {
     expect(s.unlockedRank).toBe(loadRank());
   }
 });
+
+it("Second wind restores spells once", () => {
+  const s = run();
+  s.abilities = [
+    { currentCooldown: 12000 } as GameEngineState["abilities"][number],
+  ];
+  s.rewards = [{ id: "renew", title: "Second wind", description: "" }];
+  expect(claimReward(s, "renew")).toBe(true);
+  expect(s.abilities[0].currentCooldown).toBe(0);
+  expect(claimReward(s, "renew")).toBe(false);
+});

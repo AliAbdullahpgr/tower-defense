@@ -143,6 +143,11 @@ export const SFX = {
     playNoise(0.15, 0.06, 400);
   },
 
+  arrival: () => {
+    playNoise(.72,.11,175);
+    playTone(110,.96,'triangle',.16,.10,.3,73.4);
+    playTone(164.8,1.12,'triangle',.075,.18,.4,110);
+  },
   bossDie: () => {
     playNoise(0.5, 0.25, 100);
     playTone(80, 0.6, 'sine', 0.2, 0.01, 0.5, 30);

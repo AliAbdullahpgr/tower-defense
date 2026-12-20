@@ -12,14 +12,31 @@ import type { AlliedUnit, Enemy, Point } from "./types";
 const GUARD = "royal-guard";
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
+const milestones = [0, 20, 60, 120, 200];
+
+export function heroProgress(s: GameEngineState) {
+  const kills = s.stats.enemiesKilled;
+  const level = milestones.filter(n => kills >= n).length;
+  const bonus = level - 1;
+  return {
+    level,
+    kills,
+    next: milestones[level],
+    hp: 240 + s.unlockedRank * 20 + bonus * 10,
+    damage: (s.ranger ? 19 : 32) + s.unlockedRank * 3 + bonus * 2,
+    shieldSeconds: 3 + bonus * 0.5,
+    arrows: 3 + Math.floor(bonus / 2),
+    volleyDamage: 28 + bonus * 6,
+  };
+}
+
 export function createGuard(s: GameEngineState): void {
   if (s.alliedUnits.some(u => u.id === "captain" && u.alive)) return;
   const [endX, endY] = s.waypoints[s.waypoints.length - 1];
   const [fromX, fromY] = s.waypoints[s.waypoints.length - 2];
   const x = (endX + 0.5 + Math.sign(fromX - endX) * 1.5) * CELL_SIZE;
   const y = (endY + 0.5 + Math.sign(fromY - endY) * 1.5) * CELL_SIZE;
-  const rank = s.unlockedRank;
-  const hp = 240 + rank * 20;
+  const { hp, damage } = heroProgress(s);
   s.guardReturnMs = 0;
   s.alliedUnits.push({
     id: "captain",
@@ -29,7 +46,7 @@ export function createGuard(s: GameEngineState): void {
     y,
     hp,
     maxHp: hp,
-    damage: (s.ranger ? 19 : 32) + rank * 3,
+    damage,
     speed: 3.5,
     range: s.ranger ? CELL_SIZE * 3 : 41,
     attackCooldown: 850,
@@ -102,6 +119,64 @@ function active(e: Enemy) {
   return e.alive && !e.dying && !e.reached && !e.isTunneling;
 }
 
+type GuardHit = (enemy: Enemy, damage: number, unit: AlliedUnit) => void;
+
+function announce(s: GameEngineState, unit: AlliedUnit, text: string) {
+  s.floatingTexts.push({
+    id: nanoid(),
+    x: unit.x,
+    y: unit.y - 40,
+    text,
+    color: "#ffe88a",
+    opacity: 1,
+    vy: -32,
+    life: 1400,
+  });
+}
+
+function inVolleyRange(unit: AlliedUnit, enemy: Enemy) {
+  return (
+    active(enemy) && distance(unit, enemy) <= unit.range + unit.patrolRadius
+  );
+}
+
+export function heroReady(s: GameEngineState, unit?: AlliedUnit) {
+  return (
+    !!unit?.alive &&
+    !s.trial &&
+    s.gameState === "playing" &&
+    !s.rewards.length &&
+    s.waveInProgress &&
+    s.heroSkillWave !== s.stats.wave &&
+    (s.ranger ? s.enemies.some(e => inVolleyRange(unit, e)) : !s.heroShieldMs)
+  );
+}
+
+export function useHeroSkill(s: GameEngineState, hit: GuardHit): boolean {
+  const hero = s.alliedUnits.find(u => u.id === "captain" && u.alive);
+  if (!hero || !heroReady(s, hero)) return false;
+  s.heroSkillWave = s.stats.wave;
+  const skill = heroProgress(s);
+  if (s.ranger) {
+    const priority = (e: Enemy) =>
+      e.id === s.priorityId ? 2 : Number(e.isFlying);
+    const targets = s.enemies
+      .filter(e => inVolleyRange(hero, e))
+      .sort(
+        (a, b) =>
+          priority(b) - priority(a) || distance(hero, a) - distance(hero, b)
+      )
+      .slice(0, skill.arrows);
+    for (const target of targets) hit(target, skill.volleyDamage, hero);
+    announce(s, hero, "Volley ×" + targets.length);
+  } else {
+    s.heroShieldMs = skill.shieldSeconds * 1000;
+    announce(s, hero, "Shield · " + skill.shieldSeconds + "s");
+  }
+  SFX.abilityActivate();
+  return true;
+}
+
 export function blocked(s: GameEngineState, enemy: Enemy): boolean {
   return (
     active(enemy) &&
@@ -133,8 +208,9 @@ function advance(u: AlliedUnit, to: Point, dt: number) {
 export function updateGuards(
   s: GameEngineState,
   dt: number,
-  hit: (enemy: Enemy, damage: number, unit: AlliedUnit) => void
+  hit: GuardHit
 ): void {
+  if (s.heroShieldMs) s.heroShieldMs = Math.max(0, s.heroShieldMs - dt);
   if (s.guardReturnMs > 0) {
     s.guardReturnMs = Math.max(0, s.guardReturnMs - dt);
     if (!s.guardReturnMs) createGuard(s);
@@ -142,6 +218,15 @@ export function updateGuards(
   const engaged = new Set<string>();
   for (const u of s.alliedUnits) {
     if (!u.alive) continue;
+    if (u.id === "captain") {
+      const { hp, damage, level } = heroProgress(s);
+      if (hp > u.maxHp) {
+        u.hp += hp - u.maxHp;
+        u.maxHp = hp;
+        u.damage = damage;
+        announce(s, u, (s.ranger ? "Ranger" : "Captain") + " · Lv " + level);
+      }
+    }
     const rally = s.rallies[u.towerId];
     if (rally && u.rally !== rally) assignPost(s, u, rally);
     const post = { x: u.patrolX, y: u.patrolY };
@@ -204,6 +289,7 @@ export function updateGuards(
     u.counterMs = (u.counterMs ?? 600) - dt;
     if (u.counterMs > 0) continue;
     u.counterMs = 1050;
+    if (u.id === "captain" && s.heroShieldMs) continue;
     const damage = Math.min(110, 10 + target.damage * 9);
     u.hp = Math.max(0, u.hp - damage);
     s.floatingTexts.push({

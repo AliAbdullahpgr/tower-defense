@@ -2,7 +2,9 @@ import { orderWave } from "../game/engine";
 import type { GameEngine, GameEngineState } from "../game/engine";
 import { ENEMY_DEFINITIONS, DIFFICULTY_MULTIPLIERS } from "../game/constants";
 import { siegeThreat, bossInfo } from "../game/bosses";
-import { Hammer, X } from "lucide-react";
+import { Hammer, ShieldCheck, Crosshair, X } from "lucide-react";
+import { heroProgress, heroReady } from "../game/guards";
+import styles from "./Hero.module.css";
 
 export default function FieldOrders({
   state: s,
@@ -37,6 +39,22 @@ export default function FieldOrders({
     s.stats.lives < DIFFICULTY_MULTIPLIERS[s.difficulty].lives &&
     s.repairWave !== orderWave(s);
   const rank = s.unlockedRank;
+  const hero = heroProgress(s);
+  const name = s.ranger ? "Ranger" : "Captain";
+  const skill = s.ranger ? "Volley" : "Shield";
+  const available = heroReady(s, captain);
+  const effect = s.ranger
+    ? `Hit up to ${hero.arrows} nearby enemies for ${hero.volleyDamage} each. Targets marked enemies first, then flyers.`
+    : `Block melee damage to the Captain for ${hero.shieldSeconds}s.`;
+  const detail = s.heroShieldMs
+    ? Math.ceil(s.heroShieldMs / 1000) + "s left"
+    : !s.waveInProgress || s.heroSkillWave === s.stats.wave
+      ? "Next wave"
+      : !available
+        ? "No targets"
+        : s.ranger
+          ? hero.arrows + " × " + hero.volleyDamage
+          : hero.shieldSeconds + "s block";
   const affordable = s.towers.filter(
     t => t.level < 3 && t.upgradeCost <= s.stats.gold
   ).length;
@@ -50,37 +68,64 @@ export default function FieldOrders({
     <>
       {!s.trial && (
         <aside className="field-orders">
-          <button
-            className="commander"
-            aria-pressed={s.command === "royal-guard"}
-            disabled={!captain}
-            title={
-              (s.ranger ? "Ranger" : "Captain") + " · H then choose a position"
-            }
-            onClick={() => engine.command("royal-guard")}
-          >
-            <span
-              className="tower-art"
-              style={{ backgroundPosition: "66.6667% 66.6667%" }}
-            />
-            <span>
-              {captain
-                ? (s.ranger ? "Ranger" : "Captain") + (rank ? " " + rank : "")
-                : "Returns " + Math.ceil(s.guardReturnMs / 1000) + "s"}
-              <span className="track">
-                <i
-                  style={{
-                    width:
-                      (captain
-                        ? captain.hp / captain.maxHp
-                        : 1 - s.guardReturnMs / 15000) *
-                        100 +
-                      "%",
-                  }}
-                />
+          <div className={styles.row}>
+            <button
+              className="commander"
+              aria-keyshortcuts="H"
+              aria-pressed={s.command === "royal-guard"}
+              disabled={!captain}
+              title={`${name} · Rank ${rank} · ${hero.hp} HP · ${hero.damage} damage. H then choose a position. Each battle level adds 10 HP, 2 damage and improves ${skill}.`}
+              onClick={() => engine.command("royal-guard")}
+            >
+              <span
+                className="tower-art"
+                style={{
+                  backgroundPosition: s.ranger
+                    ? "0% 66.6667%"
+                    : "66.6667% 66.6667%",
+                }}
+              />
+              <span>
+                {captain
+                  ? name + " · Lv " + hero.level
+                  : "Returns " + Math.ceil(s.guardReturnMs / 1000) + "s"}
+                <span className="track">
+                  <i
+                    style={{
+                      width:
+                        (captain
+                          ? captain.hp / captain.maxHp
+                          : 1 - s.guardReturnMs / 15000) *
+                          100 +
+                        "%",
+                    }}
+                  />
+                </span>
+                <small className={styles.progress}>
+                  {hero.next
+                    ? `${hero.kills}/${hero.next} team kills`
+                    : "Max level"}
+                </small>
               </span>
-            </span>
-          </button>
+            </button>
+            {captain && (
+              <button
+                className={styles.skill}
+                data-active={!!s.heroShieldMs}
+                aria-keyshortcuts="G"
+                aria-label={`${skill}, ${detail}. ${effect} Once per wave.`}
+                title={`${skill} (G) · ${effect} Once per wave.`}
+                disabled={!available}
+                onClick={() => engine.heroSkill()}
+              >
+                {s.ranger ? <Crosshair size={17} /> : <ShieldCheck size={17} />}
+                <span>
+                  {skill} <kbd>G</kbd>
+                  <small>{detail}</small>
+                </span>
+              </button>
+            )}
+          </div>
           {rank >= 2 &&
             captain &&
             s.healWave !== orderWave(s) &&

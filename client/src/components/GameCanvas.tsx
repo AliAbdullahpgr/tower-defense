@@ -505,6 +505,7 @@ export default function GameCanvas({
     <div
       onContextMenu={e => e.preventDefault()}
       onPointerDown={e => {
+        world.current?.takeControl();
         pressedAt.current = performance.now();
         if (!fingers.current.size) moved.current = e.button !== 0;
         else moved.current = true;

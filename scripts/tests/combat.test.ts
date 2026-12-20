@@ -570,3 +570,35 @@ it("credits a surviving hydra head for the breach", () => {
   step();
   expect(state.breach?.name).toBe("Hydra head");
 });
+
+it("lets rain and snow power a longer frost ward during preparation", () => {
+  for (const map of ["serpentine", "starfall"] as const) {
+    const { state, engine } = launch(map);
+    state.stats.wave = 4;
+    const [x, y] = state.waypoints[0];
+    expect(engine.placeWard(x, y)).toBe(true);
+    expect(state.ward?.left).toBe(8000);
+    engine.startNextWave();
+    expect(engine.placeWard(x, y)).toBe(false);
+  }
+});
+it("plays a boss entrance and the final collapse at a readable tempo at 4x", () => {
+  const { state, engine, step } = launch();
+  engine.setSpeed(4);
+  engine.startNextWave();
+  state.spawnQueue = [{ type: "bossDragon", delay: 0, timer: 0 }];
+  step();
+  const boss = state.enemies[0];
+  expect(state.arrivalId).toBe(boss.id);
+  const start = boss.bossTime!;
+  step();
+  expect(boss.bossTime! - start).toBe(40);
+  boss.hp = 1;
+  engine.activateAbility("lightningStorm");
+  for (let i = 0; i < 20; i++) step();
+  expect(boss.dying).toBe(true);
+  expect(state.rewards).toHaveLength(0);
+  for (let i = 0; i < 14; i++) step();
+  expect(state.rewards).toHaveLength(3);
+  expect(state.speedMultiplier).toBe(4);
+});

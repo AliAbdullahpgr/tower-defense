@@ -1,30 +1,25 @@
 "use client";
+import { weatherFor } from "../game/weather";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  Coins,
-  Crosshair,
-  Flag,
-  Heart,
-  Medal,
-  Sparkles,
-  Target,
-  Bomb,
-} from "lucide-react";
+import { Medal, Swords, Check } from "lucide-react";
 import type { GameEngineState } from "../game/engine";
 import { ENEMY_DEFINITIONS } from "../game/constants";
 import { bossInfo, siegeThreat } from "../game/bosses";
-import { legacyText } from "../game/rewards";
+import { gameUiTheme, panelStyle } from "../lib/game-ui-theme";
+import { legacyText, rewardScope } from "../game/rewards";
+import { campaignWave, offeredSortie } from "../game/campaign";
 import styles from "./Rewards.module.css";
 
 const icons = {
-  gold: Coins,
-  lives: Heart,
-  archery: Target,
-  siege: Bomb,
-  arcane: Sparkles,
-  sight: Crosshair,
-  guard: Flag,
+  renew: "freeze",
+  gold: "treasure",
+  lives: "shield",
+  archery: "bow",
+  siege: "siege",
+  arcane: "book",
+  sight: "sight",
+  guard: "summon",
 };
 
 export function Legacy() {
@@ -45,18 +40,27 @@ export default function Rewards({
   state: GameEngineState;
   choose: (id: string) => void;
 }) {
-  const { rewards, stats, nextWavePreview } = state;
-  const nextBoss = nextWavePreview.find(g => ENEMY_DEFINITIONS[g.type].isBoss);
+  const { rewards, stats } = state;
+  const plan = offeredSortie(state);
+  const [selected, setSelected] = useState<typeof rewards | null>(null);
+  const active = !!plan && selected === rewards;
+  const wave = campaignWave(state, stats.wave + 1, active);
+  const nextWavePreview = active ? wave.enemies : state.nextWavePreview;
+  const nextBoss =
+    nextWavePreview.find(g => g.type === wave?.bossType) ??
+    nextWavePreview.find(g => ENEMY_DEFINITIONS[g.type].isBoss);
   const panel = useRef<HTMLDivElement>(null);
   const onChoose = useRef(choose);
   useEffect(() => {
-    onChoose.current = choose;
-  }, [choose]);
+    onChoose.current = id => choose(active ? "sortie:" + id : id);
+  }, [choose, active]);
   useEffect(() => {
     if (!rewards.length) return;
     const buttons = panel.current!.querySelectorAll("button");
     const previous = document.activeElement;
-    buttons[0]?.focus({ preventScroll: true });
+    panel
+      .current!.querySelector<HTMLButtonElement>('[aria-keyshortcuts="1"]')
+      ?.focus({ preventScroll: true });
     function keyboard(event: KeyboardEvent) {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (/^[123]$/.test(event.key)) {
@@ -84,14 +88,16 @@ export default function Rewards({
     };
   }, [rewards]);
   if (!rewards.length) return null;
+  const weather = weatherFor(state.mapId, stats.wave + 1);
   return (
-    <div className={styles.shade}>
+    <div className={styles.shade} style={{ background: gameUiTheme.veil }}>
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby="reward-title"
         className={styles.panel}
+        style={{ ...panelStyle({ glow: true }), padding: undefined }}
       >
         <div className={styles.wave}>
           Wave {stats.wave - Math.max(0, state.pendingWaves - 1)}{" "}
@@ -113,10 +119,34 @@ export default function Rewards({
             reduce gate damage.
           </p>
         )}
-        <h2 id="reward-title">Choose a reward</h2>
-        {nextWavePreview.length > 0 && (
+        {plan && (
+          <div className={styles.dispatch}>
+            <p>{plan.dispatch}</p>
+            <button
+              type="button"
+              aria-pressed={active}
+              onClick={() => setSelected(active ? null : rewards)}
+            >
+              {active ? (
+                <Check size={18} aria-hidden />
+              ) : (
+                <Swords size={18} aria-hidden />
+              )}
+              <strong>{plan.order}</strong>
+              <span>{plan.trade}</span>
+              <small>{active ? "Selected" : "Optional"}</small>
+            </button>
+          </div>
+        )}
+        {weather !== "Clear" && stats.wave >= 3 && (
           <p className={styles.intel}>
-            Up next ·{" "}
+            {weather} · Hold the road for an 8s frost ward (+2s).
+          </p>
+        )}
+        <h2 id="reward-title">Choose a blessing</h2>
+        {nextWavePreview.length > 0 && (
+          <p className={styles.intel} aria-live="polite">
+            {plan ? `Wave ${stats.wave + 1}` : "Up next"} ·{" "}
             {nextWavePreview
               .map(
                 ({ type, count }) =>
@@ -137,23 +167,26 @@ export default function Rewards({
         )}
         <div className={styles.cards}>
           {rewards.map(({ id, title, description }, i) => {
-            const Icon = icons[id];
+            const art = icons[id];
             return (
               <button
                 key={id}
                 type="button"
-                onClick={() => choose(id)}
+                onClick={() => onChoose.current(id)}
                 aria-keyshortcuts={String(i + 1)}
               >
                 <kbd>{i + 1}</kbd>
                 <span className={styles.icon}>
-                  <Icon aria-hidden size={25} />
+                  <img
+                    src={"/art/" + art + ".svg"}
+                    alt=""
+                    width="66"
+                    height="66"
+                  />
                 </span>
                 <strong>{title}</strong>
                 <span>{description}</span>
-                <small>
-                  {id === "gold" || id === "lives" ? "Instant" : "This run"}
-                </small>
+                <small>{rewardScope(state, id)}</small>
               </button>
             );
           })}

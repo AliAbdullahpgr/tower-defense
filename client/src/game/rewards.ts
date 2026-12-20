@@ -1,5 +1,6 @@
 import type { GameEngineState } from "./engine";
 import type { Tower } from "./types";
+import { offeredSortie } from "./campaign";
 
 const milestones = [3, 8, 15];
 const storageKey = "kingdom.rewards.claimed.v1";
@@ -74,7 +75,7 @@ const upgrades = {
 type Upgrade = keyof typeof upgrades;
 const keys = Object.keys(upgrades) as Upgrade[];
 export interface Reward {
-  id: Upgrade | "gold" | "lives";
+  id: Upgrade | "gold" | "lives" | "renew";
   title: string;
   description: string;
 }
@@ -116,6 +117,17 @@ export function rollRewards(s: GameEngineState): Reward[] {
     description: upgrades[id].description,
   }));
   const result = [pick(supplies)];
+  // Only offer a spell refill when there is meaningful cooldown to recover.
+  const spent = s.abilities?.filter(a => a.currentCooldown > 8000) ?? [];
+  if (spent.length)
+    options.push({
+      id: "renew",
+      title: "Second wind",
+      description:
+        "Ready all spells immediately, including " +
+        spent.map(a => a.name).join(" and ") +
+        ".",
+    });
   if (options.length) {
     result.push(
       pick(
@@ -127,17 +139,33 @@ export function rollRewards(s: GameEngineState): Reward[] {
   }
   while (result.length < 3) {
     result.push(
-      pick([...options, ...supplies].filter(r => !result.includes(r)))
+      pick(
+        [
+          ...options.filter(
+            r =>
+              r.id === "renew" ||
+              r.id === "guard" ||
+              relevant.includes(r.id as Upgrade)
+          ),
+          ...supplies,
+        ].filter(r => !result.includes(r))
+      )
     );
   }
   return result;
 }
 
 export function claimReward(s: GameEngineState, id: string): boolean {
-  const chosen = s.rewards.find(option => option.id === id);
+  const sortie = id.startsWith("sortie:");
+  if (sortie && !offeredSortie(s)) return false;
+  const rewardId = sortie ? id.slice("sortie:".length) : id;
+  const chosen = s.rewards.find(option => option.id === rewardId);
   if (!chosen || s.gameState !== "playing") return false;
+  if (sortie) s.sorties = [...(s.sorties ?? []), s.stats.wave + 1];
   const key = chosen.id;
-  if (key === "gold") {
+  if (key === "renew") {
+    for (const ability of s.abilities) ability.currentCooldown = 0;
+  } else if (key === "gold") {
     const gold = grantSize(s);
     s.stats.gold += gold;
     s.stats.goldEarned += gold;
@@ -173,4 +201,25 @@ export function prefersRanger() {
   } catch {
     return false;
   }
+}
+
+export function rewardScope(s: GameEngineState, id: Reward["id"]) {
+  if (id === "gold" || id === "lives" || id === "renew") return "Immediate";
+  const count =
+    id === "guard"
+      ? s.alliedUnits.filter(u => u.alive).length
+      : s.towers.filter(upgrades[id].matches).length;
+  const units =
+    id === "guard"
+      ? count === 1
+        ? "ally"
+        : "allies"
+      : count === 1
+        ? "tower"
+        : "towers";
+  return (
+    (count ? count + " " + units + " + future" : "Future " + units) +
+    " · Lv " +
+    ((s.boons[id] ?? 0) + 1)
+  );
 }

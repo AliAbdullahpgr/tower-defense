@@ -15,7 +15,9 @@ import {
   getPathCells, MAP_CONFIGS, ABILITY_DEFINITIONS, DIFFICULTY_MULTIPLIERS,
   TOWER_SPECIALIZATIONS
 } from './constants';
-import { createGuard, updateGuards, blocked, order } from './guards';
+import {wardLife} from './weather';
+import { campaignWave } from './campaign';
+import { useHeroSkill, createGuard, updateGuards, blocked, order } from './guards';
 import { prefersRanger, rollRewards, claimReward, applyTowerBoons, loadRank, type Reward } from './rewards';
 import { SFX } from './audio';
 
@@ -24,6 +26,10 @@ const ARMOR_PHYSICAL_RESIST = 0.7; // armored enemies take 30% physical damage
 
 export interface GameEngineState {
   trial?: BossType;
+  arrivalId?: string;
+  heroSkillWave?: number;
+  heroShieldMs?: number;
+  sorties?: number[];
   rewards: Reward[];
   unlockedRank: number;
   boons: Record<string,number>;
@@ -223,7 +229,8 @@ export class GameEngine {
 
   chooseReward(id:string){
     const s=this.state;
-    if(s.gameState!=='playing'||!s.rewards.length||!s.rewards.some(r=>r.id===id)||!claimReward(s,id))return false;
+    if(s.gameState!=='playing'||!s.rewards.length||!claimReward(s,id))return false;
+    if(s.sorties?.includes(s.stats.wave+1))this.updateNextWavePreview();
     s.rewards=[];
     s.pendingWaves=Math.max(0,s.pendingWaves-1);
     if(s.pendingWaves)s.rewards=rollRewards(s);
@@ -247,6 +254,11 @@ export class GameEngine {
     }else s.orderError="Choose a closer rally point";
     this.notify();
   }
+  heroSkill() {
+    if (useHeroSkill(this.state, (enemy, damage, unit) =>
+      this.dealDamage(enemy, damage, 'physical', undefined, unit.type)
+    )) this.notify();
+  }
   boostTower(id:string){
     const s=this.state;
     const tower=s.towers.find(t=>t.id===id);
@@ -260,8 +272,8 @@ export class GameEngine {
     const s=this.state,wave=orderWave(s);
     if(s.trial||wave<4||s.gameState!=='playing'||s.rewards.length||s.ward?.wave===wave||!s.pathCells.has(col+','+row))return false;
     const x=(col+.5)*CELL_SIZE,y=(row+.5)*CELL_SIZE;
-    s.ward={x,y,wave,left:6000,triggered:false};
-    this.addFloatingText(x,y,'Frost ward','#abfaff',1);
+    s.ward={x,y,wave,left:wardLife(s.mapId,wave),triggered:false};
+    this.addFloatingText(x,y,'Frost ward · '+s.ward.left/1000+'s','#abfaff',1);
     this.notify();
     return true;
   }
@@ -361,7 +373,9 @@ export class GameEngine {
 
   private loop(timestamp: number) {
     const rawDt = Math.min(timestamp - this.lastTime, 50);
-    const speed=this.state.siegeCast?1:this.state.speedMultiplier || 1;
+    const arrival=this.state.arrivalId;
+    const entering=arrival&&this.state.enemies.some(e=>e.id===arrival&&!e.dying&&!e.frozen&&(e.bossTime??0)<1850);
+    const speed=this.state.siegeCast||entering?1:this.state.speedMultiplier || 1;
     const dt=rawDt*speed;
     this.lastTime = timestamp;
     if (this.state.gameState === 'playing') {
@@ -406,7 +420,7 @@ export class GameEngine {
 
   private getWaveConfigFor(waveNumber: number) {
     if(this.state.trial)return {waveNumber:1,enemies:[],reward:0,isBoss:true,bossType:this.state.trial};
-    return WAVE_CONFIGS[waveNumber - 1] || this.generateEndlessWave(waveNumber);
+    return campaignWave(this.state,waveNumber) || this.generateEndlessWave(waveNumber);
   }
 
   private isBossWave(waveNumber: number) {
@@ -679,7 +693,7 @@ export class GameEngine {
     if(s.trial){s.nextWavePreview=s.waveInProgress?[]:[{type:s.trial,count:1}];return;}
     const nextWaveIdx = s.stats.wave; // 0-indexed for next wave
     if (nextWaveIdx < WAVE_CONFIGS.length) {
-      const config = WAVE_CONFIGS[nextWaveIdx];
+      const config = this.getWaveConfigFor(nextWaveIdx + 1);
       const preview = config.enemies.map(e => ({ type: e.type, count: e.count }));
       if (config.isBoss && config.bossType && !preview.some(e => e.type === config.bossType)) {
         preview.push({ type: config.bossType, count: 1 });
@@ -765,6 +779,11 @@ export class GameEngine {
     };
     this.state.enemies.push(enemy);
     if(enemy.isBoss && this.state.gameState==='playing'){
+      // Give the leading boss a readable entry at fast-forward speeds.
+      if(!this.state.enemies.some(e=>e!==enemy&&e.isBoss&&!e.dying&&e.alive)){
+        this.state.arrivalId=enemy.id;
+        SFX.arrival();
+      }
       const info=bossInfo(type);
       if(info)this.showAnnouncement(info.name+'  ·  '+info.title,2100);
     }
@@ -777,7 +796,10 @@ export class GameEngine {
 
       // Death animation
       if (enemy.dying) {
-        enemy.dyingTimer -= dt;
+        // Retain the rig's normalized 300-unit death curve. Let the last
+        // boss finish collapsing before a reward or victory covers the road.
+        const finale=enemy.isBoss&&!s.spawnQueue.length&&!s.enemies.some(e=>e.alive&&!e.dying&&!e.reached);
+        enemy.dyingTimer -= finale ? dt/(4*s.speedMultiplier) : dt;
         if (enemy.dyingTimer <= 0) {
           // Clear both flags so cleanupDead() actually removes the corpse —
           // leaving dying=true kept dead enemies in the array forever, which

@@ -1,3 +1,5 @@
+import { MAP_CONFIGS } from "../game/constants";
+import styles from "./Rewards.module.css";
 // ============================================================
 // Fantasy Tower Defense — Game Overlay Screens
 // Ultra clean, less boxy design
@@ -6,6 +8,7 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { GameEngineState } from "../game/engine";
+import { campaignEnding } from "../game/campaign";
 import {
   buttonStyle,
   gameUiFonts,
@@ -58,7 +61,7 @@ export default function GameOverlay({
         <ResultScreen key="defeat" state={state} mode="defeat" onRestart={onRestart} onReturnToMenu={onReturnToMenu} />
       ) : null}
       {state.gameState === "paused" ? (
-        <PauseScreen key="paused" onResume={onResume} onReturnToMenu={onReturnToMenu} onOpenSettings={onOpenSettings} />
+        <PauseScreen state={state} key="paused" onResume={onResume} onReturnToMenu={onReturnToMenu} onOpenSettings={onOpenSettings} />
       ) : null}
     </AnimatePresence>
   );
@@ -79,9 +82,9 @@ function OverlayShell({ children }: { children: ReactNode }) {
         alignItems: "safe center",
         justifyContent: "center",
         padding: 14,
-        background: "rgba(8, 15, 31, 0.72)",
-        backdropFilter: "blur(8px)",
-        WebkitBackdropFilter: "blur(8px)",
+        background: gameUiTheme.veil,
+        backdropFilter: "blur(4px)",
+        WebkitBackdropFilter: "blur(4px)",
       }}
     >
       {children}
@@ -145,10 +148,6 @@ function ResultScreen({
         style={{
           ...panelStyle({ padding: "28px", glow: true }),
           width: "min(420px, 100%)",
-          border: `1px solid ${win ? `${gameUiTheme.success}50` : `${gameUiTheme.danger}50`}`,
-          background: win 
-            ? `linear-gradient(135deg, rgba(34, 197, 94, 0.08), rgba(18, 28, 49, 0.85))`
-            : `linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(18, 28, 49, 0.85))`,
         }}
       >
         <div style={{ textAlign: "center", marginBottom: 18 }}>
@@ -165,12 +164,12 @@ function ResultScreen({
           <div style={{
             color: gameUiTheme.muted,
             fontFamily: gameUiFonts.body,
-            fontSize: 11,
+            fontSize: win && !state.trial ? 14 : 11,
             marginTop: 6,
             lineHeight: 1.4,
           }}>
             {win
-              ? `${state.trial ? "Boss defeated" : "Calderon has fallen. The King’s Palace stands."}`
+              ? state.trial ? "Boss defeated" : campaignEnding(state)
               : state.trial&&state.breach?.name==="Hydra head"?"A Hydra head escaped. Try Frost at the last bend and upgrade it with the gold from Viridia.":state.breach?`${state.breach.name} broke through. Palace losses · ${Object.entries(state.losses).map(([name,n])=>name+" −"+n).join(" · ")}`:"Calderon’s host breached the palace gates."}
           </div>
         </div>
@@ -255,74 +254,21 @@ function ResultScreen({
   );
 }
 
-function PauseScreen({
-  onResume,
-  onReturnToMenu,
-  onOpenSettings,
-}: {
-  onResume: () => void;
-  onReturnToMenu: () => void;
-  onOpenSettings?: () => void;
-}) {
-  return (
-    <OverlayShell>
-      <motion.div
-        initial={{ y: 12, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ type: "spring", stiffness: 200, damping: 20 }}
-        style={{
-          ...panelStyle({ padding: "24px", glow: true }),
-          width: 280,
-          textAlign: "center",
-          border: `1px solid ${gameUiTheme.borderStrong}`,
-        }}
-      >
-        <div style={{ ...sectionTitleStyle(), fontSize: 22 }}>Paused</div>
-        <div style={{
-          color: gameUiTheme.muted,
-          fontFamily: gameUiFonts.body,
-          fontSize: 10,
-          marginTop: 4,
-          marginBottom: 16,
-        }}>
-          The battle awaits
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={onResume}
-            style={buttonStyle("success")}
-          >
-            Resume
-          </motion.button>
-          {onOpenSettings && (
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={onOpenSettings}
-              style={buttonStyle("soft")}
-            >
-              Settings
-            </motion.button>
-          )}
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={onReturnToMenu}
-            style={buttonStyle("danger")}
-          >
-            Quit
-          </motion.button>
-        </div>
-
-        <div style={{ color: gameUiTheme.mutedSoft, fontFamily: gameUiFonts.body, fontSize: 12, marginTop: 14 }}>
-          Press P to resume
-        </div>
-      </motion.div>
-    </OverlayShell>
-  );
+function PauseScreen({state,onResume,onReturnToMenu,onOpenSettings}:Pick<GameOverlayProps,"state"|"onResume"|"onReturnToMenu"|"onOpenSettings">) {
+ const [leaving,setLeaving]=useState(false);
+ const {stats}=state;
+ return <OverlayShell>
+   <section className={styles.pause} role="dialog" aria-modal="true" aria-labelledby="pause-title" style={panelStyle({padding:"28px",glow:true})}>
+    <img src="/art/crown.svg" width="64" height="64" alt="" style={{margin:"auto"}}/>
+    <div className={styles.wave}>{MAP_CONFIGS[state.mapId].name}</div>
+    <h2 id="pause-title">{leaving?"Leave the battle?":"Battle paused"}</h2>
+    <p className={styles.intel}>{leaving?"This run will end. Your commander rank will stay.":(state.trial?"Boss trial":"Wave "+(stats.wave + Number(!state.waveInProgress) || 1))+" · "+stats.lives+" lives · "+stats.gold+" gold"}</p>
+    <button autoFocus style={buttonStyle("accent")} onClick={onResume}>Resume battle</button>
+    {!leaving&&onOpenSettings&&<button style={buttonStyle("soft")} onClick={onOpenSettings}>Settings</button>}
+    {leaving&&<button style={buttonStyle("soft")} onClick={()=>setLeaving(false)}>Go back</button>}
+    <button style={buttonStyle("ghost")} onClick={()=>leaving?onReturnToMenu():setLeaving(true)}>{leaving?"End run and leave":"Return to menu"}</button>
+   </section>
+ </OverlayShell>
 }
 
 function StatCard({ label, value, color }: { label: string; value: string; color: string }) {

@@ -226,6 +226,43 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
   c.drawImage(paving, 0, 0, W, H);
   paving.width = paving.height = 1;
   trail(0.54, "#e8b97435");
+  // Broken moss along the two verges. Clip the center out before laying
+  // the texture down so the path stays readable from overhead.
+  for (const cell of s.pathCells) {
+    const [col, row] = cell.split(",").map(Number);
+    for (let i = 0; i < 36; i++) {
+      const x = col - 0.3 + stoneRand() * 1.6,
+        z = row - 0.3 + stoneRand() * 1.6;
+      c.lineWidth = 0.79;
+      if (c.isPointInStroke(path, x * scale, z * scale)) continue;
+      dab(
+        x,
+        z,
+        0.025 + stoneRand() * 0.076,
+        0.015 + stoneRand() * 0.045,
+        i % 4 === 0 ? light + "a0" : shade + "88",
+        stoneRand() * 3
+      );
+    }
+  }
+  // Bake a small mottled tile into the albedo and bump map once per map.
+  const grain = document.createElement("canvas");
+  grain.width = grain.height = 192;
+  const gc = grain.getContext("2d")!;
+  const pixels = gc.createImageData(192, 192);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const v = stoneRand() * 255;
+    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = v;
+    pixels.data[i + 3] = 255;
+  }
+  gc.putImageData(pixels, 0, 0);
+  c.save();
+  c.resetTransform();
+  c.globalCompositeOperation = "soft-light";
+  c.globalAlpha = 0.23;
+  c.fillStyle = c.createPattern(grain, "repeat")!;
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.restore();
   // Batch the scenery by primitive. The matrix and tint vary per instance.
   const shapes = {
     rock: new THREE.DodecahedronGeometry(1),
@@ -235,6 +272,24 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
     ring: new THREE.TorusGeometry(1, 0.066, 6, 36).rotateX(-Math.PI / 2),
     block: new THREE.BoxGeometry(),
   };
+  // Bake cool undersides and sunlit tips into the shared geometry.
+  for (const kind of ["rock", "pine"] as const) {
+    const geometry = shapes[kind];
+    const pos = geometry.getAttribute("position");
+    const colors = [];
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      const height = kind === "pine" ? y + 0.5 : (y + 1) / 2;
+      const facet = Math.cos(5 * Math.atan2(pos.getZ(i), pos.getX(i))) * 0.055;
+      const light = 0.56 + 0.59 * height + facet;
+      colors.push(
+        light * (0.84 + 0.26 * height),
+        light,
+        light + 0.13 * (1 - height)
+      );
+    }
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  }
   type Shape = keyof typeof shapes;
   const batches = new Map<
     Shape,
@@ -583,12 +638,16 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
     })
   );
   surface.position.set(W / 2, 0, H / 2);
+  group.userData.roadMaterial = surface.material;
   surface.receiveShadow = true;
   group.add(surface);
   for (const [shape, items] of batches) {
     const mesh = new THREE.InstancedMesh(
       shapes[shape],
-      new THREE.MeshLambertMaterial({ flatShading: true }),
+      new THREE.MeshLambertMaterial({
+        flatShading: true,
+        vertexColors: shapes[shape].hasAttribute("color"),
+      }),
       items.length
     );
     items.forEach(({ matrix, color }, i) => {

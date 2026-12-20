@@ -1,0 +1,66 @@
+.row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  line-height: 1.15;
+}
+.progress,
+.skill small {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+}
+.row button.skill {
+  min-height: 44px;
+  padding: 3px 8px;
+  color: #fff8de;
+  background: linear-gradient(#24685f, #144740);
+  border-color: #ffe0a0;
+  font-size: 13px;
+}
+.skill kbd {
+  font: inherit;
+  font-size: 10px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 3px;
+}
+.skill small {
+  color: #ffe39e;
+  margin-top: 3px;
+}
+.row button.skill:disabled {
+  opacity: 1;
+  color: #405252;
+  background: #fff7e2df;
+  filter: none;
+}
+.row button.skill:disabled small {
+  color: inherit;
+}
+.row button.skill[data-active="true"] {
+  background: #ffe19b;
+  color: #563616;
+}
+.row button:focus-visible {
+  outline: 3px solid #ffbc48;
+  outline-offset: 2px;
+}
+@media (max-width: 820px), (max-height: 550px) {
+  .row button.skill {
+    font-size: 11px;
+    padding: 2px 5px;
+    gap: 2px;
+  }
+  .row .skill svg {
+    display: none;
+  }
+  .row .progress {
+    font-size: 9px;
+  }
+}
+@media (pointer: coarse) {
+  .row .skill kbd {
+    display: none;
+  }
+}

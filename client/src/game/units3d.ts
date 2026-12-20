@@ -398,7 +398,7 @@ export function makeUnits(gallery = false) {
 
   function update(s: GameEngineState, time: number) {
     for (const wave of s.nextWavePreview)assets.warmup(wave.type);
-    assets.begin(time, gallery ? [] : s.waypoints);
+    assets.begin(time, gallery ? [] : s.waypoints, s.alliedUnits, s.enemies);
     for (const mesh of batches) mesh.count = 0;
     for (const enemy of s.enemies) render(enemy, time);
     for (const ally of s.alliedUnits) render(ally, time);

@@ -161,8 +161,16 @@ export default function Home() {
 
       const current=engineRef.current?.getState();
       if(current?.rewards.length)return;
-      if(current?.gameState==="playing" && !current.trial && e.key.toLowerCase()==="h" && !e.repeat && !e.ctrlKey&&!e.altKey&&!e.metaKey){
-        engineRef.current?.command("royal-guard");return;
+      if (current?.gameState === "playing" && !current.trial && !showSettings &&
+          !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (e.key.toLowerCase() === "g") {
+          engineRef.current?.heroSkill();
+          return;
+        }
+        if (e.key.toLowerCase() === "h") {
+          engineRef.current?.command("royal-guard");
+          return;
+        }
       }
       if (e.key === "Escape") {
         if (showSettings) {
