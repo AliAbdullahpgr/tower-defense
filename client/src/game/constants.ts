@@ -356,7 +356,7 @@ export const TOWER_DEFINITIONS: Record<string, TowerDefinition> = {
     projectileType: 'tesla',
     color: '#00BCD4',
     emoji: '🔌',
-    description: 'Rapid electric arcs chain between all nearby enemies simultaneously.',
+    description: 'Arcs jump to five more enemies, losing 30% damage per jump.',
     upgradeCost: 280,
     specialEffect: 'chain',
     isAirCapable: true,

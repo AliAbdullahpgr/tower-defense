@@ -346,6 +346,7 @@ export default function GameCanvas({
       } else {
         const view = world.current;
         const live = engine.getState();
+        if (engine.awakenRune(cell.col, cell.row)) return;
         // Project the full height and width so close-ups and silhouettes beyond the board stay selectable.
         const hitDistance = (
           x: number,

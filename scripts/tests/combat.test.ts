@@ -133,11 +133,13 @@ function play(
   {
     endless = false,
     limit = 16,
+    teslaAfterOpener = false,
     useAbilities = true,
     difficulty = "normal",
   }: {
     endless?: boolean;
     limit?: number;
+    teslaAfterOpener?: boolean;
     useAbilities?: boolean;
     difficulty?: Difficulty;
   } = {}
@@ -177,7 +179,8 @@ function play(
       engine.startNextWave();
     }
     if (frame % 25 === 0) {
-      const type = order[index] ?? "tesla";
+      const type =
+        teslaAfterOpener && index > 0 ? "tesla" : (order[index] ?? "tesla");
       const cell = cells.find(([x, z]) => engine.canPlaceTower(x, z));
       if (cell && index < limit && engine.placeTower(cell[0], cell[1], type))
         index++;
@@ -273,6 +276,14 @@ it.runIf(process.env.COMBAT_BALANCE === "1")(
   "compares Serpentine tower budgets without abilities",
   () => {
     for (const difficulty of ["normal", "nightmare"] as const) {
+      console.log("Storm opener then Tesla", difficulty);
+      play("serpentine", {
+        limit: 16,
+        teslaAfterOpener: true,
+        useAbilities: false,
+        difficulty,
+      });
+      console.log("Mixed", difficulty);
       for (const limit of [4, 8, 16]) {
         const { state } = play("serpentine", {
           limit,
@@ -683,4 +694,39 @@ it("holds Last Stand for construction and isolates its five waves from campaign 
   expect(s.charterResult).toBeUndefined();
   expect(s.gameState).toBe("victory");
   expect(claims).toBe(4);
+});
+
+it("shares one time snare across free runes and leaves occupied runes to towers", () => {
+  const { engine, state, step } = launch("serpentine");
+  const [a, b, c] = MAP_CONFIGS.serpentine.powerSpots!;
+  expect(engine.placeTower(a[0], a[1], "archer")).toBe(true);
+  expect(engine.awakenRune(a[0], a[1])).toBe(false);
+  engine.awakenRune(b[0], b[1]);
+  expect(state.pulse).toBeUndefined();
+  engine.startNextWave();
+  expect(engine.awakenRune(b[0], b[1])).toBe(true);
+  const first = state.pulse;
+  expect(first?.left).toBe(4500);
+  for (let i = 0; i < 120; i++) step();
+  engine.awakenRune(c[0], c[1]);
+  expect(state.pulse).toBe(first);
+  expect(first?.left).toBe(0);
+});
+
+it("weakens successive Tesla jumps through a packed group", () => {
+  const { engine, state, step } = launch("serpentine", "easy");
+  state.alliedUnits = [];
+  engine.placeTower(2, 4, "tesla");
+  engine.startNextWave();
+  state.spawnQueue = Array.from({ length: 6 }, () => ({
+    type: "orc" as const,
+    delay: 0,
+    timer: 0,
+  }));
+  for (let i = 0; i < 50 && !state.enemies.some(e => e.hp < e.maxHp); i++)
+    step();
+  const damage = state.enemies.map(e => e.maxHp - e.hp).sort((a, b) => b - a);
+  expect(damage).toHaveLength(6);
+  expect(damage[5]).toBeGreaterThan(0);
+  for (let i = 1; i < 6; i++) expect(damage[i]).toBeLessThan(damage[i - 1]);
 });

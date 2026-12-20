@@ -53,6 +53,7 @@ export interface GameEngineState {
   ranger:boolean;
   healWave:number;
   waveLosses:Record<string,number>;
+  pulse?: {x:number;y:number;wave:number;left:number};
   ward:{x:number;y:number;wave:number;left:number;triggered:boolean}|null;
   boost:{id:string;wave:number;left:number}|null;
   fireMs:number;
@@ -293,6 +294,22 @@ export class GameEngine {
     this.notify();
     return true;
   }
+  awakenRune(col:number,row:number){
+    const s=this.state, cell=col+','+row;
+    if(s.gameState!=='playing'||s.trial||s.rewards.length||
+      !s.powerSpots.has(cell)||s.towerCells.has(cell))return false;
+    const x=(col+.5)*CELL_SIZE,y=(row+.5)*CELL_SIZE;
+    if(!s.waveInProgress || s.pulse?.wave===s.stats.wave){
+      this.addFloatingText(x,y,s.waveInProgress?'Rune spent':'Tap in battle to slow foes','#aeffff');
+      return true;
+    }
+    s.pulse={x,y,wave:s.stats.wave,left:4500};
+    this.addFloatingText(x,y,'Time snare','#aeffff');
+    SFX.towerUpgrade();
+    this.notify();
+    return true;
+  }
+
   placeWard(col:number,row:number){
     const s=this.state,wave=orderWave(s);
     if(s.trial||wave<4||s.gameState!=='playing'||s.rewards.length||s.ward?.wave===wave||!s.pathCells.has(col+','+row))return false;
@@ -428,6 +445,8 @@ export class GameEngine {
     this.updateWave(dt);
     if(this.state.rewards.length||this.state.gameState!=='playing')return;
     this.updateCharge(dt);
+    const pulse=this.state.pulse;
+    if(pulse) pulse.left=Math.max(0,pulse.left-dt);
     const ward=this.state.ward;
     if(ward&&ward.wave!==orderWave(this.state))this.state.ward=null;
     else if(ward?.triggered)ward.left=Math.max(0,ward.left-dt);
@@ -580,6 +599,7 @@ export class GameEngine {
     s.waveLosses={};
     s.stats.wave++;
     watchIncome(s);
+    delete s.pulse;
     s.waveInProgress = true;
     s.waveCountdown = 0;
 
@@ -945,7 +965,12 @@ export class GameEngine {
       const chilled=ward&&ward.left>0&&!enemy.isFlying&&!enemy.isTunneling&&enemy.type!=='banshee'&&
         !(enemy.isBoss&&bossPhase(enemy)==='Ghost stride')&&Math.hypot(enemy.x-ward.x,enemy.y-ward.y)<CELL_SIZE*1.45;
       if(chilled)ward.triggered=true;
-      const moveSpeed = stride * (chilled?(enemy.isBoss?.75:.4):1) * pace * (enemy.isBoss?bossPace(enemy):1) * CELL_SIZE * (dt / 1000);
+      const pulse=this.state.pulse;
+      const snared=pulse && pulse.left>0 && !enemy.isTunneling && enemy.type!=='banshee' &&
+        !(enemy.isBoss&&bossPhase(enemy)==='Ghost stride') &&
+        Math.hypot(enemy.x-pulse.x,enemy.y-pulse.y)<=CELL_SIZE*3;
+      const slow=chilled ? (enemy.isBoss ? .75 : .4) : snared ? (enemy.isBoss ? .8 : .5) : 1;
+      const moveSpeed = stride * slow * pace * (enemy.isBoss?bossPace(enemy):1) * CELL_SIZE * (dt / 1000);
 
       if (dist <= moveSpeed) {
         enemy.x = targetX;
@@ -1275,7 +1300,8 @@ export class GameEngine {
         }
         if (!closest) break;
         hitIds.add(closest.id);
-        this.dealDamage(closest, Math.round(proj.damage * chainFalloff), proj.type, tower, towerType);
+        const arc = proj.type === 'tesla' ? chainFalloff ** (c + 1) : chainFalloff;
+        this.dealDamage(closest, Math.round(proj.damage * arc), proj.type, tower, towerType);
         this.spawnLightningParticles(lastX, lastY, closest.x, closest.y);
         lastX = closest.x; lastY = closest.y;
       }

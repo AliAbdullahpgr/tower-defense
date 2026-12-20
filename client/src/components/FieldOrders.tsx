@@ -232,6 +232,12 @@ export default function FieldOrders({
             }{" "}
             · Cover the gate
           </span>
+        ) : s.waveInProgress && s.pulse && s.pulse.left > 0 ? (
+          <span>Time snare · {Math.ceil(s.pulse.left / 1000)}s</span>
+        ) : s.waveInProgress && !s.trial && !s.pulse &&
+          [3, 19].includes(s.stats.wave) &&
+          [...s.powerSpots].some(cell => !s.towerCells.has(cell)) ? (
+          <span>Tap a blue rune to slow nearby enemies</span>
         ) : s.boost && s.boost.left > 0 ? (
           <span>Double speed · {Math.ceil(s.boost.left / 1000)}s</span>
         ) : s.waveInProgress &&

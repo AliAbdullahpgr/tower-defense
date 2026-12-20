@@ -994,9 +994,19 @@ export function createWorld(canvas: HTMLCanvasElement) {
         );
       }
     }
+    if (s.pulse && s.pulse.left > 0) {
+      const {x, y, left} = s.pulse;
+      const radius = C * 3 * Math.min(1, (4500 - left) / 220);
+      for (let i = 0; i < 48; i++) {
+        const a = time + i * Math.PI / 24;
+        spark(x + Math.cos(a)*radius, y + Math.sin(a)*radius,
+          0.12 + Math.sin(a*6)*0.06, 0.052*Math.min(1,left/400), "#aeffff");
+      }
+    }
     for (const cell of s.powerSpots) {
       const [col, row] = cell.split(",").map(Number);
       const busy = s.towerCells.has(cell);
+      if (!busy && s.waveInProgress && s.pulse) continue;
       for (let i = 0; i < 5; i++) {
         const a = time * 1.7 + (i * 2 * Math.PI) / 5;
         spark(
@@ -1303,6 +1313,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
           canvas.width + "×" + canvas.height,
           renderer.info.render.calls + " draws",
           Math.round(renderer.info.render.triangles / 1000) + "k triangles",
+          durations.filter(ms => ms > 20).length + "/" + durations.length + " frames over 20ms",
           gpuName,
         ].join(" · ");
         durations.length = 0;

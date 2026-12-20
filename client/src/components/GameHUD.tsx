@@ -129,6 +129,9 @@ export default function GameHUD({
               {tactic ? " · " + tactic : ""}
             </b>
             <span>{upcoming}</span>
+            {!state.trial && state.powerSpots.size > 0 && (
+              <span>Tap an empty blue rune in battle to slow nearby foes for 4.5s · once per wave</span>
+            )}
             {nextThreat && <span>{bossInfo(nextThreat.type)?.counter}</span>}
           </span>
         )}
