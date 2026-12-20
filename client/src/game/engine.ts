@@ -1,3 +1,5 @@
+import {gateImpact} from "./bosses";
+import { watchIncome } from "./watch";
 import {siegeThreat,bossPace,bossPhase,bossDamage,bossInfo,type BossType} from './bosses';
 // ============================================================
 // Fantasy Tower Defense — Game Engine (Mega Expansion)
@@ -16,7 +18,7 @@ import {
   TOWER_SPECIALIZATIONS
 } from './constants';
 import {wardLife} from './weather';
-import { campaignWave } from './campaign';
+import { campaignWave, settleCharter } from './campaign';
 import { useHeroSkill, createGuard, updateGuards, blocked, order } from './guards';
 import { prefersRanger, rollRewards, claimReward, applyTowerBoons, loadRank, type Reward } from './rewards';
 import { SFX } from './audio';
@@ -25,12 +27,15 @@ const PHYSICAL_PROJECTILES = ['arrow', 'cannonball', 'bolt', 'boulder'];
 const ARMOR_PHYSICAL_RESIST = 0.7; // armored enemies take 30% physical damage
 
 export interface GameEngineState {
+  charterResult?: boolean;
   trial?: BossType;
   arrivalId?: string;
   heroSkillWave?: number;
   heroShieldMs?: number;
   sorties?: number[];
   rewards: Reward[];
+  recentOffers?: string[][];
+  trophies?: string[];
   unlockedRank: number;
   boons: Record<string,number>;
   rallies: Record<string,{x:number;y:number}>;
@@ -201,7 +206,16 @@ export class GameEngine {
     this.onStateChange = cb;
   }
 
-  startGame(mapId: MapId = 'serpentine', difficulty: Difficulty = 'normal', trial?: BossType) {
+  preparing=false;
+  beginPreparedBattle(){
+    if(!this.preparing||this.state.gameState!=="playing")return;
+    this.preparing=false;
+    this.lastTime=performance.now();
+    this.notify();
+    this.loop(this.lastTime);
+  }
+
+  startGame(mapId: MapId = 'serpentine', difficulty: Difficulty = 'normal', trial?: BossType, prepare=false) {
     cancelAnimationFrame(this.animFrameId);
     this.state = createInitialState(mapId, difficulty);
     this.state.gameState = 'playing';
@@ -222,7 +236,9 @@ export class GameEngine {
       this.state.waveCountdown=30000;
     }
     this.updateNextWavePreview();
+    this.preparing=prepare;
     this.notify();
+    if(prepare)return;
     this.lastTime = performance.now();
     this.loop(this.lastTime);
   }
@@ -304,7 +320,7 @@ export class GameEngine {
     enemy.reached=true;enemy.alive=false;
     const name=enemy.type==="splitterBoss"&&!enemy.isBoss?"Hydra head":bossInfo(enemy.type)?.name??ENEMY_DEFINITIONS[enemy.type].name;
     // Wounding a boss protects the gate even if the final hit falls short.
-    const impact=enemy.isBoss?Math.ceil(enemy.damage*Math.max(0.25,enemy.hp/enemy.maxHp)):enemy.damage;
+    const impact=gateImpact(enemy);
     const damage=Math.min(s.stats.lives,impact);
     s.stats.lives-=damage;
     s.waveLosses[name]=(s.waveLosses[name]??0)+damage;
@@ -517,6 +533,7 @@ export class GameEngine {
         SFX.waveComplete();
       }
 
+      settleCharter(s);
       // Check victory
       if (s.stats.wave >= WAVE_CONFIGS.length && !s.endlessMode) {
         s.gameState = 'victory';
@@ -552,6 +569,7 @@ export class GameEngine {
 
     s.waveLosses={};
     s.stats.wave++;
+    watchIncome(s);
     s.waveInProgress = true;
     s.waveCountdown = 0;
 
@@ -596,6 +614,7 @@ export class GameEngine {
     if (s.gameState !== 'playing' || !s.waveInProgress) return;
 
     s.stats.wave++;
+    watchIncome(s);
     const config = this.getWaveConfigFor(s.stats.wave);
 
     const incomingQueue = this.createWaveSpawnQueue(
@@ -948,7 +967,12 @@ export class GameEngine {
     enemy.dyingTimer = 300;
     enemy.hp = 0;
 
-    const goldGain = this.state.goldRushActive ? enemy.reward * 2 : enemy.reward;
+    const boons=this.state.boons;
+    if(boons.harvest && (enemy.frozen || enemy.slowTimer>0 || enemy.poisonTimer>0)){
+      for(const spell of this.state.abilities) spell.currentCooldown=Math.max(0,spell.currentCooldown-900);
+      this.addFloatingText(enemy.x,enemy.y-43,'-0.9s','#99eeff');
+    }
+    const goldGain = this.state.goldRushActive ? enemy.reward * 2 + (boons.bounty ? 4 : 0) : enemy.reward;
     this.state.stats.gold += goldGain;
     this.state.stats.goldEarned += goldGain;
     this.state.stats.enemiesKilled++;
@@ -960,6 +984,7 @@ export class GameEngine {
 
     if (enemy.isBoss) {
       this.state.stats.bossesKilled++;
+      (this.state.trophies ??= []).push(bossInfo(enemy.type)?.name ?? ENEMY_DEFINITIONS[enemy.type].name);
       this.triggerScreenShake(10, 500);
       SFX.bossDie();
     } else {
@@ -1326,9 +1351,20 @@ export class GameEngine {
       if (Math.random() < 0.35) this.addFloatingText(enemy.x, enemy.y - 20, 'Immune!', '#CE93D8');
       return;
     }
+    const boons=this.state.boons;
+    const cold=enemy.frozen || enemy.slowTimer>0;
+    if(boons.thunder && cold && projType==='lightning')damage*=2;
+    if(boons.execution && sourceTower?.specialization && enemy.hp<=enemy.maxHp*.35)damage*=2;
+    if(boons.oath && this.state.stats.lives<=10 && sourceTower)damage*=1.35;
+    if(boons.brand && sourceTower && PHYSICAL_PROJECTILES.includes(projType)){
+      enemy.burnTimer=Math.max(enemy.burnTimer,2000);
+      enemy.burnDamage=Math.max(enemy.burnDamage,damage*.25);
+    }
+    if(boons.mark && !sourceTower && projType==='physical')enemy.marked=true;
+    if(boons.mark && sourceTower && enemy.marked)damage*=1.35;
     // Armored: heavy physical resistance (not full immunity)
     if (enemy.isArmored && PHYSICAL_PROJECTILES.includes(projType)) {
-      damage *= 1 - ARMOR_PHYSICAL_RESIST;
+      damage *= boons.sunder && cold ? 1 : 1 - ARMOR_PHYSICAL_RESIST;
     }
 
     if(enemy.isBoss)damage*=bossDamage(enemy,PHYSICAL_PROJECTILES.includes(projType));
@@ -1458,6 +1494,10 @@ export class GameEngine {
       this.showAnnouncement(precise?"Perfect counter · 8s exposed":"Charge broken · +55% damage",1700);
     }
 
+    if(type==='goldRush' && this.state.boons.tempest){
+      const storm=this.state.abilities.find(a=>a.type==='lightningStorm');
+      if(storm)storm.currentCooldown=0;
+    }
     ability.currentCooldown = ability.cooldown;
     ability.active = ability.duration > 0;
     ability.activeTimer = ability.duration;

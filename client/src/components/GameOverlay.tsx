@@ -1,4 +1,6 @@
-import { MAP_CONFIGS } from "../game/constants";
+import analysis from "./BattleReport.module.css";
+import {bosses} from "../game/bosses";
+import { MAP_CONFIGS,TOWER_DEFINITIONS } from "../game/constants";
 import styles from "./Rewards.module.css";
 // ============================================================
 // Fantasy Tower Defense — Game Overlay Screens
@@ -127,7 +129,7 @@ function ResultScreen({
         ["Gold Left", `${stats.gold}`, gameUiTheme.gold],
         ["Enemies Slain", stats.enemiesKilled.toString(), gameUiTheme.success],
         ["Towers Built", stats.towersPlaced.toString(), gameUiTheme.info],
-        ["Damage Dealt", stats.damageDealt.toLocaleString(), gameUiTheme.danger],
+        ["Damage Dealt", Math.round(stats.damageDealt).toLocaleString(), gameUiTheme.danger],
         ["Waves Cleared", stats.wavesSurvived.toString(), gameUiTheme.violet],
       ]
     : [
@@ -135,7 +137,7 @@ function ResultScreen({
         ["Score", stats.score.toLocaleString(), gameUiTheme.accent],
         ["Enemies Slain", stats.enemiesKilled.toString(), gameUiTheme.success],
         ["Towers Built", stats.towersPlaced.toString(), gameUiTheme.info],
-        ["Damage Dealt", stats.damageDealt.toLocaleString(), gameUiTheme.danger],
+        ["Damage Dealt", Math.round(stats.damageDealt).toLocaleString(), gameUiTheme.danger],
         ["Gold Earned", `${stats.goldEarned}`, gameUiTheme.gold],
       ];
 
@@ -170,7 +172,7 @@ function ResultScreen({
           }}>
             {win
               ? state.trial ? "Boss defeated" : campaignEnding(state)
-              : state.trial&&state.breach?.name==="Hydra head"?"A Hydra head escaped. Try Frost at the last bend and upgrade it with the gold from Viridia.":state.breach?`${state.breach.name} broke through. Palace losses · ${Object.entries(state.losses).map(([name,n])=>name+" −"+n).join(" · ")}`:"Calderon’s host breached the palace gates."}
+              : state.breach ? state.breach.name+" broke through the palace gates." : "Calderon’s host breached the palace gates."}
           </div>
         </div>
 
@@ -180,6 +182,7 @@ function ResultScreen({
           ))}
         </div>
 
+        <BattleReport state={state} />
         <div style={{ marginTop: 14 }}>
           {state.trial ? <div style={{textAlign:"center",color:"#dfbc85"}}>Boss challenge · Unranked</div> : !saved ? (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -263,6 +266,7 @@ function PauseScreen({state,onResume,onReturnToMenu,onOpenSettings}:Pick<GameOve
     <div className={styles.wave}>{MAP_CONFIGS[state.mapId].name}</div>
     <h2 id="pause-title">{leaving?"Leave the battle?":"Battle paused"}</h2>
     <p className={styles.intel}>{leaving?"This run will end. Your commander rank will stay.":(state.trial?"Boss trial":"Wave "+(stats.wave + Number(!state.waveInProgress) || 1))+" · "+stats.lives+" lives · "+stats.gold+" gold"}</p>
+    {!leaving && <BattleReport state={state}/> }
     <button autoFocus style={buttonStyle("accent")} onClick={onResume}>Resume battle</button>
     {!leaving&&onOpenSettings&&<button style={buttonStyle("soft")} onClick={onOpenSettings}>Settings</button>}
     {leaving&&<button style={buttonStyle("soft")} onClick={()=>setLeaving(false)}>Go back</button>}
@@ -286,4 +290,36 @@ function StatCard({ label, value, color }: { label: string; value: string; color
       <div style={{ ...metricValueStyle(color), fontSize: 14, marginTop: 2 }}>{value}</div>
     </div>
   );
+}
+function BattleReport({state}:{state:GameEngineState}){
+ const {stats}=state;
+ const ranked=(table:Record<string,number>)=>Object.entries(table).filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]);
+ const losses=ranked(state.losses);
+ const kills=ranked(stats.towerKills).map(([id,n])=>[TOWER_DEFINITIONS[id]?.name??id,n] as const);
+ const other=stats.enemiesKilled-kills.reduce((sum,[,n])=>sum+n,0);
+ if(other>0)kills.push(["Other kills",other]);
+ const active=state.enemies.find(e=>e.isBoss&&e.alive&&!e.dying);
+ const threat=losses[0]?.[0]??"";
+ const boss=bosses.find(b=>active?b.type===active.type:b.name===threat);
+ const advice=state.gameState==="victory" && state.trial?"Duel won. Try a different tower combination to finish with more gold.":boss?boss.name+" · "+boss.counter:
+ threat==="Hydra head"?"Build Frost at the last bend. Save Storm until Viridia splits.":
+ /Wyvern|Juggernaut|Armor/i.test(threat)?"Place a Mage where the road doubles back. Its splash hits flyers and armored troops.":
+ threat?"Pair Frost with a Cannon at a bend so the blast catches a crowd.":
+ state.towers.length===0?"Place a tower between two stretches of road to hit enemies twice.":
+ stats.gold>=350&&!state.trial?"Visit the West Bell to fund the village or invest in tower upgrades.":
+ stats.gold>=100&&!state.towers.some(t=>t.type==="mage")?"Keep 100 gold in reserve for a Mage when armored troops or flyers appear.":
+ "Tap a dangerous enemy to focus fire before it leaves tower range.";
+ return <section className={analysis.report} aria-label="Battle report">
+   {losses.length>0&&<strong>Most lives lost · {threat} (−{losses[0][1]})</strong>}
+   <p>{advice}</p>
+   <details>
+     <summary>{stats.enemiesKilled} slain · {stats.bossesKilled} boss{stats.bossesKilled===1?"":"es"} · Breakdown</summary>
+     <div className={analysis.rows}>
+       {kills.length===0&&<span>No kills recorded yet</span>}
+       {kills.map(([name,n])=><div key={name}><span>{name}</span><i style={{width:Math.round(100*n/stats.enemiesKilled)+"%"}}/><b>{n}</b></div>)}
+       {losses.length>0&&<strong>Lives lost by enemy</strong>}
+       {losses.map(([name,n])=><div key={name}><span>{name}</span><b>−{n}</b></div>)}
+     </div>
+   </details>
+ </section>
 }

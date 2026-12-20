@@ -1,8 +1,11 @@
+import { gateImpact, bossInfo, bossPhase } from "../game/bosses";
 // ============================================================
 // Fantasy Tower Defense — Game Canvas Component
 // Design: Painterly Storybook Fantasy
 // ============================================================
 
+import { BellRing } from "lucide-react";
+import { enlist, watch, rebuild, village } from "../game/watch";
 import { createWorld } from "../game/world3d";
 import {
   useImperativeHandle,
@@ -41,6 +44,21 @@ export default function GameCanvas({
   state,
   placement,
 }: GameCanvasProps) {
+  const beacon = useRef<HTMLButtonElement>(null);
+  const [council, setCouncil] = useState(false);
+  const ally = watch(state);
+  const boss = state.enemies.find(
+    e => e.isBoss && e.alive && !e.dying && !e.reached
+  );
+  const project = ally && village[ally.level];
+  useEffect(() => {
+    setCouncil(false);
+  }, [
+    state.gameState,
+    state.stats.wave,
+    state.selectedTowerType,
+    state.rewards.length,
+  ]);
   const sceneRef = useRef<HTMLCanvasElement>(null);
   const world = useRef<ReturnType<typeof createWorld>>(null);
   const [fallback, setFallback] = useState(false);
@@ -185,6 +203,22 @@ export default function GameCanvas({
         ctx.restore();
       }
 
+      if (view && beacon.current) {
+        const p = view.project(-3.8 * CELL_SIZE, 11.6 * CELL_SIZE, 2.3);
+        const el = beacon.current;
+        const x = p.x / canvasWidth,
+          y = p.y / canvasHeight;
+        el.style.visibility =
+          x < -0.65 || x > 1.65 || y < -0.6 || y > 1.6 ? "hidden" : "visible";
+        el.style.left =
+          "clamp(calc(50% - 50cqw + 26px)," +
+          x * 100 +
+          "%,calc(50% + 50cqw - 26px))";
+        el.style.top =
+          "clamp(calc(50% - 50cqh + 44px)," +
+          y * 100 +
+          "%,calc(50% + 50cqh - 18px))";
+      }
       const command = engineState.command;
       if (view && command) {
         const tower = engineState.towers.find(t => t.id === command);
@@ -240,7 +274,10 @@ export default function GameCanvas({
         }
       }
     });
+    const cancelSetup=engine.preparing && view ? view.prepare(engine.getState(),ctx,()=>engine.beginPreparedBattle()):undefined;
+    if(!view)engine.beginPreparedBattle();
     return () => {
+      cancelSetup?.();
       window.removeEventListener("keydown", steer);
       stage.removeEventListener("wheel", wheel);
       engine.setRenderCallback(() => {});
@@ -606,6 +643,32 @@ export default function GameCanvas({
         position: "relative",
       }}
     >
+      {boss &&
+        !fallback &&
+        state.gameState === "playing" &&
+        !state.rewards.length && (
+          <button
+            className="boss-sigil"
+            title="Follow boss · Tap again for overview"
+            onPointerDown={e => e.stopPropagation()}
+            onPointerUp={e => e.stopPropagation()}
+            onClick={() => world.current?.focusBoss(engine.getState(), boss.id)}
+          >
+            <strong>
+              {bossInfo(boss.type)?.name} ·{" "}
+              {Math.ceil((boss.hp / boss.maxHp) * 100)}%
+            </strong>
+            <span>
+              <i
+                style={{
+                  transform:
+                    "scaleX(" + Math.min(1, boss.hp / boss.maxHp) + ")",
+                }}
+              />
+            </span>
+            {boss.frozen?"Frozen":bossPhase(boss)} · {gateImpact(boss)>=state.stats.lives?"Lethal breach":"Gate −"+gateImpact(boss)}
+          </button>
+        )}
       <div
         style={{
           width: "min(100cqw,150cqh)",
@@ -653,6 +716,99 @@ export default function GameCanvas({
               : "Choose an empty grass tile"}
           </span>
         )}
+        {!fallback &&
+          !state.trial &&
+          state.gameState === "playing" &&
+          !state.selectedTowerType &&
+          !state.selectedTowerId &&
+          !state.command &&
+          !state.rewards.length &&
+          !state.siegeCast && (
+            <>
+              <button
+                ref={beacon}
+                className="west-bell"
+                aria-expanded={council}
+                aria-label="West Bell outpost"
+                title="West Bell · Meet Mara"
+                onPointerDown={e => e.stopPropagation()}
+                onPointerUp={e => e.stopPropagation()}
+                onClick={() => setCouncil(!council)}
+              >
+                <BellRing size={18} />
+                {project && state.stats.gold >= project.cost && (
+                  <i className="watch-ready" />
+                )}
+                {!ally && !state.stats.wave && <small>West Bell</small>}
+              </button>
+              {council && (
+                <section
+                  className="west-council"
+                  onPointerDown={e => e.stopPropagation()}
+                  onPointerUp={e => e.stopPropagation()}
+                  aria-label="West Bell"
+                >
+                  <button
+                    className="dismiss"
+                    aria-label="Close outpost"
+                    onClick={() => setCouncil(false)}
+                  >
+                    ×
+                  </button>
+                  <strong>Mara · Keeper of the West Bell</strong>
+                  {ally ? (
+                    <p>
+                      {ally.pact === "ferry"
+                        ? "The ferry runs again. Our merchants bring 12 gold each wave."
+                        : "My sisters keep watch. Each wave cuts 8 seconds from spell cooldowns."}
+                    </p>
+                  ) : (
+                    <>
+                      <p>
+                        Calderon sank our village. Give me 70 gold and I can
+                        save one crew.
+                      </p>
+                      {(["ferry", "bell"] as const).map(pact => (
+                        <button
+                          key={pact}
+                          disabled={state.stats.gold < 70}
+                          onClick={() => {
+                            if (enlist(engine.getState(), pact)) {
+                              engine.selectTower(null);
+                              setCouncil(false);
+                            }
+                          }}
+                        >
+                          {pact === "ferry"
+                            ? "Ferry crew · +12 gold each wave"
+                            : "Bell ringers · −8s cooldown each wave"}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {ally &&
+                    (project ? (
+                      <button
+                        disabled={state.stats.gold < project.cost}
+                        onClick={() => {
+                          if (rebuild(engine.getState()))
+                            engine.selectTower(null);
+                        }}
+                      >
+                        {project.name} · {project.cost} gold
+                        <br />
+                        {project.benefit}
+                      </button>
+                    ) : (
+                      <p>
+                        The village stands again. The bell will sound before
+                        each campaign boss.
+                      </p>
+                    ))}
+                </section>
+              )}
+            </>
+          )}
         {fallback ? (
           <span
             style={{

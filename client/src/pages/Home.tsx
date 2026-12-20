@@ -85,7 +85,7 @@ export default function Home() {
       difficulty?: import("../game/types").Difficulty,
       trial?: import("../game/bosses").BossType
     ) => {
-      engineRef.current?.startGame(mapId, difficulty, trial);
+      engineRef.current?.startGame(mapId, difficulty, trial,true);
       if (!SFX.muted) Music.start();
     },
     []
@@ -160,7 +160,7 @@ export default function Home() {
         return;
 
       const current=engineRef.current?.getState();
-      if(current?.rewards.length)return;
+      if(engineRef.current?.preparing||current?.rewards.length)return;
       if (current?.gameState === "playing" && !current.trial && !showSettings &&
           !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
         if (e.key.toLowerCase() === "g") {
@@ -249,6 +249,7 @@ export default function Home() {
       }}
     >
       {/* HUD bar — fixed height */}
+      {engineRef.current.preparing && <div className="rallying" role="status"><img src="/art/shield.svg" alt="" width={66}/><strong>Rallying the guard…</strong>Preparing the battlefield</div>}
       <GameHUD
         state={gameState}
         engine={engineRef.current!}

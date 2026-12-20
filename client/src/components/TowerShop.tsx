@@ -149,7 +149,7 @@ export default function TowerShop({
   }, [state.gameState]);
   return (
     <footer className="arsenal" inert={state.gameState !== "playing"}>
-      {hover && !selected && !tower && !hint && (
+      {hover && !selected && !tower && !hint && !state.siegeCast && (
         <div role="tooltip" className="tower-tip">
           <strong>{TOWER_DEFINITIONS[hover].name}</strong>
           <span>{TOWER_DEFINITIONS[hover].description}</span>
@@ -178,7 +178,7 @@ export default function TowerShop({
         !selected &&
         !tower && !state.command &&
         state.activeSynergies.length > 0 && (
-          <div className="build-hint">
+          <div className="build-hint synergy-hint">
             {state.activeSynergies.map(s => (
               <span key={s.name} title={s.description}>
                 {s.name}

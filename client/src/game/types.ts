@@ -50,6 +50,7 @@ export interface Enemy {
   damage: number;
   pathIndex: number;
   progress: number;
+  marked?: boolean;
   frozen: boolean;
   frozenTimer: number;
   slowFactor: number;

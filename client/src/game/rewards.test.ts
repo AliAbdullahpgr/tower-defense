@@ -30,7 +30,19 @@ it("offers three distinct choices including a relevant upgrade and supplies", ()
     expect(ids.some(id => id === "archery" || id === "sight")).toBe(true);
     expect(ids.some(id => id === "gold" || id === "lives")).toBe(true);
   }
-  s.boons = { archery: 3, siege: 3, sight: 3, arcane: 3, guard: 3 };
+  s.boons = {
+    thunder: 1,
+    harvest: 1,
+    oath: 1,
+    mark: 1,
+    sunder: 1,
+    bounty: 1,
+    archery: 3,
+    siege: 3,
+    sight: 3,
+    arcane: 3,
+    guard: 3,
+  };
   expect(
     rollRewards(s)
       .map(r => r.id)
@@ -77,4 +89,23 @@ it("Second wind restores spells once", () => {
   expect(claimReward(s, "renew")).toBe(true);
   expect(s.abilities[0].currentCooldown).toBe(0);
   expect(claimReward(s, "renew")).toBe(false);
+});
+
+it("rotates four drafts and reserves relics for defeated bosses", () => {
+  const s = run();
+  const draws: string[][] = [];
+  for (let i = 0; i < 4; i++) {
+    s.rewards = rollRewards(s);
+    draws.push(s.rewards.map(r => r.id));
+    expect(claimReward(s, s.rewards[0].id)).toBe(true);
+  }
+  expect(new Set(draws.map(d => d[2])).size).toBe(4);
+  expect(draws.flat().filter(id => id === "lives")).toHaveLength(2);
+  s.trophies = ["Cinderwing"];
+  s.rewards = rollRewards(s);
+  const relic = s.rewards[2];
+  expect(relic.trophy).toBe("Cinderwing");
+  expect(claimReward(s, relic.id)).toBe(true);
+  expect(s.boons[relic.id]).toBe(1);
+  expect(s.trophies).toEqual([]);
 });

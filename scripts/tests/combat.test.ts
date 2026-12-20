@@ -30,6 +30,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("starts the trial clock once, after GPU preparation", () => {
+  const schedule = vi.fn(() => 1);
+  vi.stubGlobal("requestAnimationFrame", schedule);
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  const engine = new GameEngine(() => {});
+  engine.startGame("serpentine", "normal", "bossDragon", true);
+  expect(schedule).not.toHaveBeenCalled();
+  engine.beginPreparedBattle();
+  engine.beginPreparedBattle();
+  expect(engine.getState().waveCountdown).toBe(30000);
+  expect(schedule).toHaveBeenCalledTimes(1);
+});
+
 // Only substitute the browser clock and audio. All combat runs via GameEngine.loop.
 function launch(map: MapId = "serpentine", difficulty: Difficulty = "normal") {
   let frame: FrameRequestCallback | undefined;

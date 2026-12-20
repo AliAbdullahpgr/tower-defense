@@ -250,7 +250,30 @@ function createActor(asset: GLTF, rig: Rig, type: string) {
   return { group, pose, dispose, seen: false };
 }
 
-export function makeUnitAssets(parent: THREE.Group) {
+// Keep the shared menu actors decoded across the transition into battle.
+// Private rigs and animation mixers are still released with each world.
+const common = new Set(["Mage","Knight","Rogue_Hooded","CubGoblin","CutDemon"]);
+const shared = new Map<string,{asset:Promise<GLTF>, users:number, timer?:ReturnType<typeof setTimeout>}>();
+function borrow(name:string,loader:GLTFLoader){
+  let record=shared.get(name);
+  if(!record){
+    record={asset:loader.loadAsync('/art/units/'+name+'.glb'),users:0};
+    shared.set(name,record);
+  }
+  clearTimeout(record.timer);
+  record.users++;
+  return record.asset;
+}
+function returnRig(name:string){
+  const record=shared.get(name);
+  if(!record||--record.users>0)return;
+  record.timer=setTimeout(()=>{
+    shared.delete(name);
+    record.asset.then(freeAsset,()=>{});
+  },12000);
+}
+
+export function makeUnitAssets(parent: THREE.Group, prepare?: (group: THREE.Group)=>void) {
   const loader = new GLTFLoader();
   const assets = new Map<string, GLTF | null>();
   const actors = new Map<string, ReturnType<typeof createActor>>();
@@ -260,11 +283,11 @@ export function makeUnitAssets(parent: THREE.Group) {
   function request(name: string) {
     if (assets.has(name) || typeof window === 'undefined') return;
     assets.set(name, null);
-    loader
-      .loadAsync((name.startsWith('bosses/')?'/art/':'/art/units/') + name + '.glb')
-      .then(asset => {
-        if (disposed) freeAsset(asset);
-        else assets.set(name, asset);
+    const pending=common.has(name)?borrow(name,loader):
+      loader.loadAsync((name.startsWith('bosses/')?'/art/':'/art/units/') + name + '.glb');
+    pending.then(asset => {
+        if (!disposed) assets.set(name, asset);
+        else if(!common.has(name)) freeAsset(asset);
       })
       .catch(error => {
         if (!disposed) console.warn('Using procedural model for ' + name, error);
@@ -272,9 +295,18 @@ export function makeUnitAssets(parent: THREE.Group) {
   }
   request('Mage');request('Knight');request('Rogue_Hooded');request('CubGoblin');
   request('CutDemon');
+  // Stage only the next boss, sharing its prepared rig with the eventual spawn.
+  let staged: { type: Enemy['type']; actor: ReturnType<typeof createActor> } | undefined;
   function warmup(type: Enemy['type']){
     const rig=enemies[type];
-    if(rig?.[0].startsWith('bosses/'))request(rig[0]);
+    if(!rig?.[0].startsWith('bosses/'))return;
+    request(rig[0]);
+    const asset=assets.get(rig[0]);
+    if(prepare && asset && !staged){
+      const actor=createActor(asset,rig,type);
+      staged={type,actor};
+      prepare(actor.group);
+    }
   }
   let road: Array<[number,number]> = [];
   const motion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -304,7 +336,10 @@ export function makeUnitAssets(parent: THREE.Group) {
       request(rig[0]);
       const asset = assets.get(rig[0]);
       if (!asset) return false;
-      actor = createActor(asset, rig, u.type);
+      if(staged?.type===u.type){
+        actor=staged.actor;
+        staged=undefined;
+      }else actor = createActor(asset, rig, u.type);
       actors.set(u.id, actor);
       parent.add(actor.group);
     }
@@ -336,12 +371,16 @@ export function makeUnitAssets(parent: THREE.Group) {
   }
   function dispose() {
     disposed = true;
+    staged?.actor.dispose();
     heraldMixer?.stopAllAction();
     herald?.traverse(obj=>{if(obj instanceof THREE.SkinnedMesh)obj.skeleton.dispose()});
     herald?.removeFromParent();
     for (const actor of actors.values()) actor.dispose();
     actors.clear();
-    for (const asset of assets.values()) if (asset) freeAsset(asset);
+    for (const [name,asset] of assets) {
+      if(common.has(name))returnRig(name);
+      else if(asset)freeAsset(asset);
+    }
     assets.clear();
   }
   return { begin, draw, end, dispose, warmup,court };

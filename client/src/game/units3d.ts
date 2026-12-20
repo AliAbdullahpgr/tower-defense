@@ -51,9 +51,9 @@ const pigments: Record<Enemy['type'] | AlliedUnit['type'], number> = {
 };
 
 // Each silhouette is assembled in local space facing +Z. All units share four batches.
-export function makeUnits(gallery = false) {
+export function makeUnits(gallery = false, prepare?: (group: THREE.Group)=>void) {
   const group = new THREE.Group();
-  const assets = makeUnitAssets(group);
+  const assets = makeUnitAssets(group,prepare);
   const material = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.82 });
   const shapes = [
     new THREE.BoxGeometry(),

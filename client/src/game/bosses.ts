@@ -188,3 +188,8 @@ export function siegeThreat(type: EnemyType) {
       };
   }
 }
+
+// The HUD quotes the same gate damage as the simulation.
+export function gateImpact(e:Enemy){
+ return e.isBoss?Math.ceil(e.damage*Math.max(.25,e.hp/e.maxHp)):e.damage;
+}

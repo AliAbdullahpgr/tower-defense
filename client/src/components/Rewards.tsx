@@ -8,10 +8,19 @@ import { ENEMY_DEFINITIONS } from "../game/constants";
 import { bossInfo, siegeThreat } from "../game/bosses";
 import { gameUiTheme, panelStyle } from "../lib/game-ui-theme";
 import { legacyText, rewardScope } from "../game/rewards";
-import { campaignWave, offeredSortie } from "../game/campaign";
+import { charters, campaignWave, offeredSortie } from "../game/campaign";
 import styles from "./Rewards.module.css";
 
 const icons = {
+  thunder: "storm",
+  harvest: "summon",
+  oath: "shield",
+  mark: "sight",
+  sunder: "freeze",
+  bounty: "gold",
+  brand: "trophy",
+  tempest: "storm",
+  execution: "siege",
   renew: "freeze",
   gold: "treasure",
   lives: "shield",
@@ -110,6 +119,15 @@ export default function Rewards({
             .join(" · ") || "Gate held"}{" "}
           · {stats.lives} lives left
         </p>
+        {stats.wave <= 3 && !state.trial && (
+          <p className={styles.intel} style={{ color: "#ffdc96" }}>
+            {state.charterResult === undefined
+              ? charters[state.mapId].goal + " · +60 gold"
+              : state.charterResult
+                ? charters[state.mapId].victory + " +60 gold"
+                : "Royal seal missed · " + charters[state.mapId].goal}
+          </p>
+        )}
         {nextBoss && (
           <p className={styles.intel}>
             {bossInfo(nextBoss.type)?.name} ·{" "}

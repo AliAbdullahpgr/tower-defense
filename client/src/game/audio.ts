@@ -13,6 +13,16 @@ function getCtx(): AudioContext {
   return audioCtx;
 }
 
+// Route one-shots through a common fader so muting also silences ringing tails.
+let effectsGain: GainNode | undefined;
+function effects(ctx: AudioContext) {
+  if (!effectsGain) {
+    effectsGain = ctx.createGain();
+    effectsGain.connect(ctx.destination);
+  }
+  return effectsGain;
+}
+
 function playTone(
   frequency: number,
   duration: number,
@@ -30,7 +40,7 @@ function playTone(
     const gain = ctx.createGain();
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(effects(ctx));
 
     osc.type = type;
     osc.frequency.setValueAtTime(frequency, ctx.currentTime);
@@ -73,7 +83,7 @@ function playNoise(duration: number, volume = 0.08, filterFreq = 800) {
 
     source.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(effects(ctx));
 
     source.start(ctx.currentTime);
     source.stop(ctx.currentTime + duration);
@@ -144,9 +154,26 @@ export const SFX = {
   },
 
   arrival: () => {
+    // A rising undertone meets the descending horns just before the strike.
+    playTone(43, .84, 'sine', .105, .61, .2, 83);
     playNoise(.72,.11,175);
     playTone(110,.96,'triangle',.16,.10,.3,73.4);
     playTone(164.8,1.12,'triangle',.075,.18,.4,110);
+  },
+  breachThunder: () => {
+    playNoise(.14, .21, 2900);
+    playNoise(.86, .23, 340);
+    playTone(149, .85, 'triangle', .18, .009, .5, 39);
+    playTone(73, 1.13, 'sine', .125, .04, .5, 31);
+  },
+  collapseChime: () => {
+    playNoise(.28, .13, 940);
+    playTone(106, .61, 'sine', .16, .01, .4, 33);
+    // Open fifth, with a slow high shimmer as the sparks rise.
+    playTone(293.66, 1.22, 'sine', .075, .017);
+    playTone(440, 1.02, 'sine', .054, .082);
+    playTone(880, .89, 'sine', .028, .16);
+    playTone(884, .97, 'sine', .022, .16);
   },
   bossDie: () => {
     playNoise(0.5, 0.25, 100);
@@ -233,6 +260,9 @@ export const SFX = {
   muted: false,
   toggle() {
     this.muted = !this.muted;
+    if (audioCtx && effectsGain) {
+      effectsGain.gain.setTargetAtTime(this.muted ? 0 : 1, audioCtx.currentTime, .006);
+    }
     saveAudioSettings();
   },
 };

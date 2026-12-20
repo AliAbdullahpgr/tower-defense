@@ -1,0 +1,43 @@
+.report {
+  margin: 10px 0;
+  padding: 10px 0 0;
+  color: #e2edeb;
+  border-top: 1px solid #c79e5366;
+  text-align: left;
+  font:
+    600 13px/1.45 Nunito,
+    sans-serif;
+}
+.report strong {
+  color: #ffcf87;
+}
+.report p {
+  margin: 3px 0;
+}
+.report summary {
+  cursor: pointer;
+  color: #9cd9cd;
+  padding: 8px 0;
+}
+.rows {
+  max-height: 155px;
+  overflow: auto;
+  padding-right: 5px;
+}
+.rows div {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) 1fr 32px;
+  align-items: center;
+  column-gap: 6px;
+  padding: 3px 0;
+}
+.rows i {
+  height: 4px;
+  background: linear-gradient(90deg, #43877b, #a9e8ce);
+  border-radius: 5px;
+}
+.rows b {
+  grid-column: 3;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

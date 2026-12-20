@@ -74,8 +74,42 @@ const upgrades = {
 };
 type Upgrade = keyof typeof upgrades;
 const keys = Object.keys(upgrades) as Upgrade[];
+const runes = {
+  thunder: [
+    "Thunder covenant",
+    "Lightning deals double damage to slowed or frozen foes.",
+  ],
+  harvest: [
+    "Soul harvest",
+    "Each chilled or poisoned kill cuts spell cooldowns by 0.9s.",
+  ],
+  oath: ["Last stand", "At 10 lives or fewer, towers deal 35% more damage."],
+  mark: [
+    "Hunter seal",
+    "Allies mark foes they strike. Towers deal 35% more damage to marked foes.",
+  ],
+  sunder: [
+    "Brittle steel",
+    "Slow or freeze armored enemies to strip their physical resistance.",
+  ],
+  bounty: ["Royal ransom", "During Gold Rush, each kill grants 4 extra gold."],
+  brand: [
+    "Ember fang",
+    "Physical tower hits ignite foes for 25% of hit damage per second for 2s.",
+  ],
+  tempest: [
+    "Stormcaller",
+    "Cast Gold Rush to instantly ready Lightning Storm.",
+  ],
+  execution: [
+    "Headsman",
+    "Specialized towers deal double damage to targets below 35% health.",
+  ],
+};
+type Rune = keyof typeof runes;
 export interface Reward {
-  id: Upgrade | "gold" | "lives" | "renew";
+  trophy?: string;
+  id: Upgrade | Rune | "gold" | "lives" | "renew";
   title: string;
   description: string;
 }
@@ -116,39 +150,60 @@ export function rollRewards(s: GameEngineState): Reward[] {
     title: upgrades[id].title,
     description: upgrades[id].description,
   }));
-  const result = [pick(supplies)];
-  // Only offer a spell refill when there is meaningful cooldown to recover.
+  const recent = s.recentOffers ?? [];
+  function fresh(pool: Reward[]) {
+    for (let skip = 0; skip <= recent.length; skip++) {
+      const unseen = pool.filter(
+        card => !recent.slice(skip).some(group => group.includes(card.id))
+      );
+      if (unseen.length) return pick(unseen);
+    }
+    return pick(pool);
+  }
   const spent = s.abilities?.filter(a => a.currentCooldown > 8000) ?? [];
+  const support: Reward[] = [...supplies];
   if (spent.length)
-    options.push({
+    support.push({
       id: "renew",
       title: "Second wind",
       description:
-        "Ready all spells immediately, including " +
+        "Ready all spells now, including " +
         spent.map(a => a.name).join(" and ") +
         ".",
     });
-  if (options.length) {
+  const result = [fresh(support)];
+  const matching = options.filter(r => relevant.includes(r.id as Upgrade));
+  result.push(fresh(matching.length ? matching : options));
+  const trophy = s.trophies?.[0];
+  const regular: Rune[] = [
+    "thunder",
+    "harvest",
+    "oath",
+    "mark",
+    "sunder",
+    "bounty",
+  ];
+  const relics: Rune[] = ["brand", "tempest", "execution"];
+  const pool = (trophy ? relics : regular).filter(id => !s.boons[id]);
+  if (pool.length) {
     result.push(
-      pick(
-        relevant.length
-          ? options.filter(r => relevant.some(id => id === r.id))
-          : options
+      fresh(
+        pool.map(id => ({
+          id,
+          title: runes[id][0],
+          description: runes[id][1],
+          trophy,
+        }))
       )
     );
-  }
-  while (result.length < 3) {
+  } else {
     result.push(
-      pick(
+      fresh(
         [
-          ...options.filter(
-            r =>
-              r.id === "renew" ||
-              r.id === "guard" ||
-              relevant.includes(r.id as Upgrade)
-          ),
-          ...supplies,
-        ].filter(r => !result.includes(r))
+          ...matching,
+          ...support,
+          ...options.filter(o => o.id === "guard"),
+        ].filter(o => !result.includes(o))
       )
     );
   }
@@ -162,6 +217,10 @@ export function claimReward(s: GameEngineState, id: string): boolean {
   const chosen = s.rewards.find(option => option.id === rewardId);
   if (!chosen || s.gameState !== "playing") return false;
   if (sortie) s.sorties = [...(s.sorties ?? []), s.stats.wave + 1];
+  s.recentOffers = [...(s.recentOffers ?? []), s.rewards.map(r => r.id)].slice(
+    -3
+  );
+  s.trophies?.shift();
   const key = chosen.id;
   if (key === "renew") {
     for (const ability of s.abilities) ability.currentCooldown = 0;
@@ -173,9 +232,10 @@ export function claimReward(s: GameEngineState, id: string): boolean {
     s.stats.lives += 3;
   } else {
     s.boons[key] = (s.boons[key] ?? 0) + 1;
-    const upgrade = upgrades[key];
-    for (const tower of s.towers)
-      if (upgrade.matches(tower)) upgrade.apply(tower);
+    const upgrade = upgrades[key as Upgrade];
+    if (upgrade)
+      for (const tower of s.towers)
+        if (upgrade.matches(tower)) upgrade.apply(tower);
   }
   s.rewards = [];
   const total = readClaims() + 1;
@@ -205,10 +265,14 @@ export function prefersRanger() {
 
 export function rewardScope(s: GameEngineState, id: Reward["id"]) {
   if (id === "gold" || id === "lives" || id === "renew") return "Immediate";
+  if (id in runes) {
+    const trophy = s.rewards.find(card => card.id === id)?.trophy;
+    return trophy ? trophy + " · Relic" : "Rune · This battle";
+  }
   const count =
     id === "guard"
       ? s.alliedUnits.filter(u => u.alive).length
-      : s.towers.filter(upgrades[id].matches).length;
+      : s.towers.filter(upgrades[id as Upgrade].matches).length;
   const units =
     id === "guard"
       ? count === 1

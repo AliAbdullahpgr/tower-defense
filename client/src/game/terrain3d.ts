@@ -5,12 +5,12 @@ import { GRID_COLS as W, GRID_ROWS as H } from "./constants";
 // Meadow, deep grass, highlights, trail, bank, pine tips, sea.
 const themes = {
   serpentine: [
-    "#80b54b",
-    "#306739",
+    "#769b55",
+    "#204f41",
     "#c7dc68",
     "#e7b879",
     "#936443",
-    "#54ae45",
+    "#57925e",
     "#146989",
   ],
   crossroads: [
@@ -59,6 +59,44 @@ const themes = {
     "#224b78",
   ],
 };
+
+// Each tier has uneven, drooping branch tips and a recessed underside.
+// One shared mesh keeps the entire forest in a single instanced draw.
+function firCrown() {
+  const vertices: number[] = [],
+    colors: number[] = [];
+  const vertex = (x: number, y: number, z: number, l: number) => {
+    vertices.push(x, y, z);
+    colors.push(l * (0.68 + y * 0.45), l, l * 0.88 + 0.09);
+  };
+  for (let tier = 0; tier < 5; tier++) {
+    const base = 0.08 + tier * 0.155,
+      radius = 1 - tier * 0.147;
+    const rim = (i: number) => {
+      const a = (i * Math.PI) / 7 + tier * 1.61;
+      const length = radius * (i % 2 ? 0.51 : 0.9 + 0.15 * Math.cos(3 * a));
+      vertex(
+        Math.cos(a) * length + 0.1 * base,
+        base + (i % 2 ? 0.085 : 0.036 * Math.sin(5 * a)),
+        Math.sin(a) * length,
+        (i % 2 ? 0.43 : 0.84) + tier * 0.14
+      );
+    };
+    for (let i = 0; i < 14; i++) {
+      rim(i + 1);
+      rim(i);
+      vertex(0.1 * base, base + 0.32, 0, tier === 4 ? 1.9 : 0.64);
+      rim(i);
+      rim(i + 1);
+      vertex(0.1 * base, base - 0.05, 0, 0.23);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
   const group = new THREE.Group();
@@ -219,6 +257,24 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
       x += w;
     }
   }
+  // Water stains and fractures, masked to the actual paved route.
+  for (const cell of s.pathCells) {
+    const [cx, cz] = cell.split(",").map(Number);
+    const x = cx + stoneRand(),
+      z = cz + stoneRand();
+    const stain = pc.createRadialGradient(x, z, 0, x, z, 0.47);
+    stain.addColorStop(0, "#24354066");
+    stain.addColorStop(1, "#1d212000");
+    pc.fillStyle = stain;
+    pc.fillRect(x - 0.47, z - 0.47, 0.94, 0.94);
+    pc.beginPath();
+    pc.moveTo(x, z);
+    for (let k = 1; k <= 5; k++)
+      pc.lineTo(x + 0.046 * k, z + 0.09 * stoneRand() - 0.036 * k);
+    pc.lineWidth = 0.011;
+    pc.strokeStyle = "#352924a6";
+    pc.stroke();
+  }
   pc.globalCompositeOperation = "destination-in";
   pc.lineWidth = 0.83;
   pc.lineJoin = "round";
@@ -265,6 +321,7 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
   c.restore();
   // Batch the scenery by primitive. The matrix and tint vary per instance.
   const shapes = {
+    fir: firCrown(),
     rock: new THREE.DodecahedronGeometry(1),
     pine: new THREE.ConeGeometry(1, 1, 8),
     pillar: new THREE.CylinderGeometry(0.88, 1, 1, 8),
@@ -347,7 +404,90 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
       [16, 25.5],
     ]) {
       const radius = 1.55 + offshore() * 0.8;
-      put("rock", x, -2.05, z, radius, 1.45, radius * 0.75, "#847868");
+      const yaw = offshore() * Math.PI;
+      put("rock", x, -1.66, z, radius, 1.34, radius * 0.77, "#544956", yaw);
+      // Crags taper toward the cloud layer, with hanging roots and moss shelves.
+      for (let i = 0; i < 9; i++) {
+        const a = yaw + i * 2.4,
+          r = radius * (0.45 + offshore() * 0.46);
+        const px = x + r * Math.cos(a),
+          pz = z + r * Math.sin(a) * 0.83;
+        const size = 0.38 + offshore() * 0.42;
+        put(
+          "jewel",
+          px,
+          -1.65,
+          pz,
+          size,
+          1 + offshore() * 1.65,
+          size * 0.83,
+          "#50475a",
+          a
+        );
+        put("rock", px, -1.23, pz, size, 0.54, size * 0.91, "#786e69", a);
+        put("rock", px, -0.84, pz, size, 0.26, size * 0.92, shade, a);
+        put(
+          "jewel",
+          px + size * 0.8 * Math.cos(a),
+          -1.18,
+          pz + size * 0.8 * Math.sin(a),
+          0.074,
+          0.44 + offshore() * 0.55,
+          0.091,
+          "#354934",
+          a
+        );
+      }
+      const ruin = offshore() < 0.38;
+      const bellTower = x === -3.8;
+      if (bellTower) {
+        put("block", x, 0.04, z, 1.04, 1.38, 1.04, "#8c7661");
+        put("block", x, 0.68, z, 1.21, 0.16, 1.21, "#dcb27b");
+        put("block", x, 1.54, z, 1.21, 0.16, 1.21, "#64332a");
+        put("pine", x, 1.87, z, 0.94, 0.63, 0.94, "#832722", Math.PI / 8);
+        put("jewel", x, 2.23, z, 0.08, 0.17, 0.08, "#ffcd50", 0, 1.8);
+        for (const dx of [-0.44, 0.44])
+          for (const dz of [-0.44, 0.44])
+            put("pillar", x + dx, 1.1, z + dz, 0.104, 0.79, 0.104, "#ccae81");
+        for (const sign of [-1, 1]) {
+          put(
+            "block",
+            x + 0.522 * sign,
+            0.26,
+            z,
+            0.042,
+            0.47,
+            0.22,
+            "#ffa33c",
+            0,
+            3
+          );
+          put(
+            "block",
+            x,
+            0.26,
+            z + 0.522 * sign,
+            0.22,
+            0.47,
+            0.042,
+            "#ffa33c",
+            0,
+            3
+          );
+        }
+        put("pillar", x, 1.17, z, 0.254, 0.48, 0.254, "#ffae39", 0, 1.8);
+        put("pillar", x, 0.96, z, 0.34, 0.12, 0.34, "#ffc05a", 0, 1.8);
+        put("rock", x, 0.865, z, 0.095, 0.11, 0.095, "#ffd761");
+      } else if (ruin) {
+        for (const dx of [-0.5, 0.5]) {
+          put("block", x + dx, 0.12, z, 0.32, 1.43, 0.4, "#877d74", 0);
+          put("block", x + dx, 0.76, z, 0.42, 0.16, 0.49, "#bca887");
+          put("block", x + dx * 0.73, 0.95, z, 0.45, 0.26, 0.39, "#938a79");
+          put("rock", x + dx, 0.96, z, 0.33, 0.124, 0.26, shade);
+        }
+        put("block", x, 1.13, z, 0.47, 0.32, 0.43, "#b1a391");
+        put("jewel", x, 0.56, z, 0.085, 0.19, 0.085, "#6cecff", 0, 2.5);
+      }
       put("rock", x, -0.99, z, radius * 1.07, 0.52, radius * 0.82, shade);
       put("rock", x, -0.8, z, radius * 1.06, 0.4, radius * 0.8, grass);
       for (let j = 0; j < 11; j++) {
@@ -367,39 +507,38 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
             r * 0.76,
             grass
           );
-          put("pine", dx, -0.65 + r * 0.8, dz, 0.35, 1.17, 0.35, shade);
-          put("pine", dx, -0.31 + r * 0.8, dz, 0.27, 0.92, 0.27, crown);
+          if (!bellTower && (!ruin || Math.abs(dx - x) > 0.81))
+            pine(dx, dz, 0.65 + offshore() * 1.6, -0.51, offshore);
         }
       }
     }
-  function pine(x: number, z: number, h: number) {
+  function pine(x: number, z: number, h: number, base = 0, random = rand) {
+    const angle = random() * 6.28;
+    const tone = 0.81 + random() * 0.43;
+    const w = h * (0.23 + 0.097 * Math.sin(angle * 4));
+    const foliage = Math.cos(angle) > 0.57 ? crown : shade;
     put(
       "pillar",
       x,
-      h * 0.16 - 0.08,
+      base + h * 0.19,
       z,
-      h * 0.083,
+      h * 0.045,
       h * 0.48,
-      h * 0.083,
-      "#673f31"
+      h * 0.045,
+      "#573a30"
     );
-    const angle = rand() * 3;
-    const tone = 0.74 + rand() * 0.34;
-    for (let i = 0; i < 3; i++) {
-      const w = h * (0.32 - i * 0.052);
-      put(
-        "pine",
-        x,
-        h * (0.41 + 0.204 * i),
-        z,
-        w,
-        h * 0.47,
-        w,
-        i === 0 ? "#194b40" : i === 1 ? shade : crown,
-        angle + i * 0.3,
-        tone
-      );
-    }
+    put(
+      "fir",
+      x,
+      base + h * 0.16,
+      z,
+      w,
+      h * 0.88,
+      w * 0.94,
+      foliage,
+      angle,
+      tone
+    );
   }
   for (let side = 0; side < 4; side++) {
     const length = side < 2 ? W : H;
@@ -425,14 +564,38 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
       put(
         "rock",
         x,
-        -1.16,
+        -1.19,
         z,
         radius + 0.17,
-        0.048,
+        0.32 + 0.2 * Math.sin(t * 3),
         radius + 0.17,
         "#766759",
         rand()
       );
+      if (Math.sin(t * 7) > -0.28) {
+        put(
+          "jewel",
+          x,
+          -1.46,
+          z,
+          radius * 0.82,
+          0.83 + 0.54 * Math.cos(t * 3),
+          radius * 0.92,
+          "#534d5f",
+          t
+        );
+        put(
+          "jewel",
+          x + (side === 2 ? -0.41 : side === 3 ? 0.41 : 0),
+          -0.35,
+          z + (side === 0 ? -0.41 : side === 1 ? 0.41 : 0),
+          0.13,
+          0.37 + 0.22 * Math.sin(t * 5),
+          0.122,
+          shade,
+          t
+        );
+      }
       if (
         gap ||
         (side === 3 && Math.abs(z - points[points.length - 1][1]) < 1.92)
@@ -641,6 +804,45 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
   group.userData.roadMaterial = surface.material;
   surface.receiveShadow = true;
   group.add(surface);
+  // Append restoration stages to existing batches so building the settlement
+  // only changes instance counts, without reallocating geometry or materials.
+  const stages: Map<Shape, number>[] = [];
+  const restored: Array<(level: number) => void> = [];
+  const record = () =>
+    stages.push(
+      new Map([...batches].map(([shape, items]) => [shape, items.length]))
+    );
+  if (surrounding) {
+    record();
+    for (const side of [-1, 1]) {
+      const x = -3.8 + side * 0.88,
+        z = 11.89;
+      put("block", x, -0.18, z, 0.63, 0.74, 0.68, "#d6af80");
+      put(
+        "pine",
+        x,
+        0.29,
+        z,
+        0.59,
+        0.55,
+        0.59,
+        side < 0 ? "#713126" : "#1c635b",
+        Math.PI / 8
+      );
+      put("block", x, -0.02, z + 0.35, 0.17, 0.2, 0.04, "#ffaf39", 0, 3);
+      if (side === 1) {
+        put("block", x, 0.29, z + 0.41, 0.27, 0.063, 0.03, "#ffead4");
+        put("block", x, 0.29, z + 0.41, 0.063, 0.27, 0.03, "#ffead4");
+      }
+      record();
+    }
+    put("ring", -3.8, 2.28, 11.6, 0.78, 0.78, 0.78, "#ffbe46", 0, 2.3);
+    put("jewel", -3.8, 2.64, 11.6, 0.16, 0.32, 0.16, "#ffe793", 0, 2.5);
+    record();
+  }
+  group.userData.restore = (level: number) => {
+    for (const update of restored) update(level);
+  };
   for (const [shape, items] of batches) {
     const mesh = new THREE.InstancedMesh(
       shapes[shape],
@@ -654,6 +856,12 @@ export function terrain3d(s: GameEngineState, surrounding = true): THREE.Group {
       mesh.setMatrixAt(i, matrix);
       mesh.setColorAt(i, color);
     });
+    if (surrounding && stages[0].get(shape) !== items.length) {
+      mesh.computeBoundingSphere();
+      restored.push(level => {
+        mesh.count = stages[level]?.get(shape) ?? 0;
+      });
+    }
     mesh.castShadow = shape !== "block" && shape !== "ring";
     mesh.receiveShadow = true;
     group.add(mesh);

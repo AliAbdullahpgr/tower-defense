@@ -39,7 +39,11 @@ export default function GameHUD({
   const total = state.trial ? 1 : stats.totalWaves;
   const ready = !waveInProgress && (endlessMode || stats.wave < total);
   const rush = waveInProgress && engine.canSendNextWave();
-  const upcoming = state.nextWavePreview
+  const upcoming = [...state.nextWavePreview]
+    .sort(
+      (a, b) =>
+        Number(b.type.startsWith("boss")) - Number(a.type.startsWith("boss"))
+    )
     .map(g => ENEMY_DEFINITIONS[g.type].name + " ×" + g.count)
     .join("  ·  ");
   const wave = waveInProgress
@@ -88,8 +92,14 @@ export default function GameHUD({
           {waveInProgress
             ? state.enemies.filter(e => e.alive).length +
               state.spawnQueue.length +
-              " remaining"+(state.enemies.some(e=>e.isFlying&&e.alive)?" · Airborne":"")
-            : state.nextWavePreview.some(g=>g.type==="flyer")?"Wyverns · Build Mage or Frost":upcoming || "Prepare defenses"}
+              " remaining" +
+              (state.enemies.some(e => e.isFlying && e.alive)
+                ? " · Airborne"
+                : "")
+            : state.nextWavePreview.some(g => g.type === "flyer") &&
+                !state.nextWavePreview.some(g => g.type.startsWith("boss"))
+              ? "Wyverns · Build Mage or Frost"
+              : upcoming || "Prepare defenses"}
         </span>
       </div>
       <nav className="controls">
@@ -97,7 +107,7 @@ export default function GameHUD({
           {([1, 2, 4] as const).map(v => (
             <button
               key={v}
-              aria-pressed={v === (state.siegeCast?1:speedMultiplier)}
+              aria-pressed={v === (state.siegeCast ? 1 : speedMultiplier)}
               onClick={() => engine.setSpeed(v)}
             >
               {v}×

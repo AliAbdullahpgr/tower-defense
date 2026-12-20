@@ -1,3 +1,4 @@
+import {charters,savedCharter} from "../game/campaign";
 import {loadRank,prefersRanger} from "../game/rewards";
 import { Castle, Swords, Map as MapIcon, Check, Shield } from "lucide-react";
 import { createInitialState } from "../game/engine";
@@ -433,9 +434,8 @@ function PlayTab({
           <div>
             <h2>{MAP_LABELS[selectedMap].name}</h2>
             <p>
-              Calderon has broken the mountain gates. Hold{" "}
-              {MAP_LABELS[selectedMap].name} and keep his legions from the
-              King’s Palace.
+              {charters[selectedMap].story}{" "}
+              <b>{savedCharter(selectedMap)?"♛ ":""}{charters[selectedMap].goal} · +60 gold</b>
             </p>
             <Legacy/>
 
