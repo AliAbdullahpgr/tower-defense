@@ -697,7 +697,7 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
 // ============================================================
 
 export const WAVE_CONFIGS: WaveConfig[] = [
-  { waveNumber: 1,  enemies: [{ type: 'goblin', count: 8, delay: 800 }], reward: 30 },
+  { waveNumber: 1,  enemies: [{ type: 'goblin', count: 8, delay: 520 }], reward: 30 },
   { waveNumber: 2,  enemies: [{ type: 'goblin', count: 6, delay: 700 }, { type: 'leafbug', count: 5, delay: 500 }], reward: 40 },
   { waveNumber: 3,  enemies: [{ type: 'skeleton', count: 8, delay: 900 }, { type: 'goblin', count: 6, delay: 600 }, { type: 'bossDragon', count: 1, delay: 3000 }], reward: 50, isBoss: true, bossType: 'bossDragon' },
   { waveNumber: 4,  enemies: [{ type: 'werewolf', count: 4, delay: 740 }, { type: 'armored', count: 1, delay: 660 }, { type: 'firebug', count: 6, delay: 370 }], reward: 60, isBoss: false },

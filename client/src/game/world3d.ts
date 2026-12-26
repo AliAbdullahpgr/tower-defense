@@ -317,8 +317,8 @@ export function createWorld(canvas: HTMLCanvasElement) {
   const portrait = window.matchMedia("(orientation: portrait)");
   const home = () =>
     !alpha && portrait.matches
-      ? { angle: -3, tilt: 31, zoom: 1.095 }
-      : { angle: -13, tilt: 48, zoom: 1 };
+      ? { angle: -3, tilt: 31, zoom: 1.18 }
+      : { angle: -13, tilt: 48, zoom: 1.12 };
   let overview = home();
   function orient() {
     const next = home();
@@ -652,7 +652,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
         !s.command &&
         !s.selectedTowerId &&
         !s.selectedTowerType &&
-        zoom <= 1.12 &&
+        zoom <= 1.2 &&
         focus.distanceToSquared(point.set(9, 0, 6)) < 1 &&
         (falling
           ? solo
@@ -928,14 +928,14 @@ export function createWorld(canvas: HTMLCanvasElement) {
         f * 1.05 +
         (1 - f) * (target?.isFlying ? 1 : 0.38) +
         Math.sin(f * Math.PI) * (p.type === "boulder" ? 1.5 : 0.32);
-      spark(p.x, p.y, h, p.size / 82, "#fffbd5");
-      shine(p.x / C, h + 0.04, p.y / C, 0xffbc50, 1.4);
+      spark(p.x, p.y, h, p.size / 68, "#fffbd5");
+      shine(p.x / C, h + 0.04, p.y / C, 0xffbc50, 1.7);
       for (let i = 1; i <= 5; i++)
         spark(
           p.x - ((i * dx) / distance) * 3,
           p.y - ((i * dy) / distance) * 3,
           h,
-          (p.size / 85) * (1 - i / 6),
+          (p.size / 70) * (1 - i / 6),
           p.color
         );
     }
@@ -1348,9 +1348,9 @@ export function createWorld(canvas: HTMLCanvasElement) {
         e.y,
         ally ? 0.95 : e.isBoss ? 1.7 : e.isFlying ? 1.6 : 1
       );
-      const w = !ally && e.isBoss ? 54 : 28;
+      const w = !ally && e.isBoss ? 64 : 36;
       ctx.fillStyle = "#17232b";
-      ctx.fillRect(p.x - w / 2 - 1, p.y - 1, w + 2, 6);
+      ctx.fillRect(p.x - w / 2 - 1, p.y - 1, w + 2, 8);
       ctx.fillStyle = ally
         ? "#69cdff"
         : e.frozen
@@ -1358,7 +1358,7 @@ export function createWorld(canvas: HTMLCanvasElement) {
           : e.hp / e.maxHp > 0.45
             ? "#adf368"
             : "#ff6940";
-      ctx.fillRect(p.x - w / 2, p.y, w * Math.max(0, e.hp / e.maxHp), 4);
+      ctx.fillRect(p.x - w / 2, p.y, w * Math.max(0, e.hp / e.maxHp), 5.5);
     }
     ctx.textAlign = "center";
     ctx.strokeStyle = "#201824";

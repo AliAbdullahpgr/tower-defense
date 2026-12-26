@@ -81,7 +81,7 @@ export function offeredSortie(s: GameEngineState) {
 // every boss and at least one of each original unit remain in the formation.
 type Swap = [EnemyType, number, EnemyType, number, number];
 const reserves: Partial<Record<number, Swap>> = {
-  1: ["goblin", 3, "skeleton", 2, 920],
+  1: ["goblin", 3, "skeleton", 2, 640],
   2: ["leafbug", 3, "imp", 4, 420],
   3: ["skeleton", 4, "werewolf", 2, 710],
   4: ["firebug", 3, "scorpion", 2, 580],
@@ -189,7 +189,9 @@ export function campaignWave(
     );
   if (tactic >= 2)
     for (const g of escort)
-      g.delay = Math.round(g.delay * (tactic === 2 ? 0.7 : 1.25));
+      g.delay = Math.round(
+        g.delay * (tactic === 2 ? 0.7 : wave === 1 ? 1.08 : 1.25)
+      );
   // Preserve existing multi-boss placement; the engine reserves the leader.
   const enemies = groups.map(g =>
     ENEMY_DEFINITIONS[g.type].isBoss ? g : escort.shift()!

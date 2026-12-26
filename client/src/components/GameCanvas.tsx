@@ -66,6 +66,11 @@ export default function GameCanvas({
   const [blocked, setBlocked] = useState(false);
   const hoverCellRef = useRef<{ col: number; row: number } | null>(null);
   const hoverPosRef = useRef<{ x: number; y: number } | null>(null);
+  const invalidCellRef = useRef<{
+    col: number;
+    row: number;
+    until: number;
+  } | null>(null);
 
   useEffect(() => {
     if (state.gameState !== "playing" || typeof AudioContext === "undefined")
@@ -200,6 +205,46 @@ export default function GameCanvas({
         ctx.save();
 
         drawPlacementPreview(ctx, col, row, canPlace, def?.range ?? 0);
+        ctx.restore();
+      }
+      if (view && engineState.selectedTowerType && engineState.gameState === "playing") {
+        ctx.save();
+        const pulse = 0.55 + 0.45 * Math.sin(performance.now() / 180);
+        for (let row = 0; row < GRID_ROWS; row++) {
+          for (let col = 0; col < GRID_COLS; col++) {
+            if (!engine.canPlaceTower(col, row)) continue;
+            const cx = (col + 0.5) * CELL_SIZE;
+            const cy = (row + 0.5) * CELL_SIZE;
+            const p = view.project(cx, cy, 0.07);
+            const edge = view.project(cx + CELL_SIZE * 0.4, cy, 0.07);
+            const r = Math.max(8, Math.hypot(edge.x - p.x, edge.y - p.y));
+            const power = engineState.powerSpots.has(col + "," + row);
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y, r, r * 0.56, 0, 0, Math.PI * 2);
+            ctx.fillStyle = power
+              ? "rgba(92, 255, 236," + (0.3 + 0.22 * pulse) + ")"
+              : "rgba(196, 255, 132," + (0.24 + 0.2 * pulse) + ")";
+            ctx.fill();
+            ctx.strokeStyle = power ? "#86fff4" : "#e4ff9d";
+            ctx.lineWidth = power ? 2.6 : 2;
+            ctx.stroke();
+          }
+        }
+        const invalid = invalidCellRef.current;
+        if (invalid && invalid.until > performance.now()) {
+          const cx = (invalid.col + 0.5) * CELL_SIZE;
+          const cy = (invalid.row + 0.5) * CELL_SIZE;
+          const p = view.project(cx, cy, 0.08);
+          const edge = view.project(cx + CELL_SIZE * 0.42, cy, 0.08);
+          const r = Math.max(10, Math.hypot(edge.x - p.x, edge.y - p.y));
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, r, r * 0.56, 0, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 86, 86, 0.42)";
+          ctx.fill();
+          ctx.strokeStyle = "#ff6b6b";
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        } else if (invalid) invalidCellRef.current = null;
         ctx.restore();
       }
 
@@ -342,7 +387,15 @@ export default function GameCanvas({
           engine.selectTowerType(null);
           handleMouseLeave();
           setBlocked(false);
-        } else setBlocked(true);
+          invalidCellRef.current = null;
+        } else {
+          setBlocked(true);
+          invalidCellRef.current = {
+            col: cell.col,
+            row: cell.row,
+            until: performance.now() + 1200,
+          };
+        }
       } else {
         const view = world.current;
         const live = engine.getState();
@@ -464,8 +517,16 @@ export default function GameCanvas({
       drop(clientX, clientY, type) {
         const cell = getCellFromEvent({ clientX, clientY });
         if (!cell || engine.getState().gameState !== "playing") return false;
-        if (!engine.placeTower(cell.col, cell.row, type)) return false;
+        if (!engine.placeTower(cell.col, cell.row, type)) {
+          invalidCellRef.current = {
+            col: cell.col,
+            row: cell.row,
+            until: performance.now() + 1200,
+          };
+          return false;
+        }
         SFX.towerPlace();
+        invalidCellRef.current = null;
         return true;
       },
       clear: handleMouseLeave,
@@ -714,7 +775,7 @@ export default function GameCanvas({
           <span role="status" className="placement-error">
             {state.stats.gold < TOWER_DEFINITIONS[state.selectedTowerType].cost
               ? "Not enough gold"
-              : "Choose an empty grass tile"}
+              : "Place on glowing rune pads"}
           </span>
         )}
         {!fallback &&

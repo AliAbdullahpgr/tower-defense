@@ -142,6 +142,7 @@ export default function TowerShop({
     };
   }, [engine]);
   function select(type: TowerType) {
+    if (state.stats.gold < TOWER_DEFINITIONS[type].cost) return;
     engine.selectTowerType(selected === type ? null : type);
   }
   useEffect(() => {
@@ -156,6 +157,9 @@ export default function TowerShop({
           <b>
             {TOWER_DEFINITIONS[hover].isAirCapable?"Air + ground":"Ground"} · {TOWER_DEFINITIONS[hover].damage} DMG ·{" "}
             {TOWER_DEFINITIONS[hover].range} range
+            {state.stats.gold < TOWER_DEFINITIONS[hover].cost
+              ? " · Need " + (TOWER_DEFINITIONS[hover].cost - state.stats.gold) + " more gold"
+              : ""}
           </b>
         </div>
       )}
@@ -170,7 +174,8 @@ export default function TowerShop({
           className="build-hint"
           onClick={() => engine.selectTowerType(null)}
         >
-          Place {TOWER_DEFINITIONS[selected].name} · Cancel <X size={16} />
+          Place {TOWER_DEFINITIONS[selected].name} on glowing rune pads · Cancel{" "}
+          <X size={16} />
         </button>
       )}
       {!hint &&
@@ -294,9 +299,9 @@ export default function TowerShop({
                   }}
                   onPointerLeave={() => setHover(null)}
                   aria-pressed={selected === type}
-                  disabled={!affordable}
+                  aria-disabled={!affordable}
                   onPointerDown={e => {
-                    if (e.button !== 0 || drag.current) return;
+                    if (e.button !== 0 || drag.current || !affordable) return;
                     setHover(null);
                     e.currentTarget.setPointerCapture(e.pointerId);
                     drag.current = {
@@ -330,7 +335,7 @@ export default function TowerShop({
                     if (!press || press.id !== e.pointerId) return;
                     if (!press.active) {
                       drag.current = null;
-                      select(type);
+                      if (affordable) select(type);
                       return;
                     }
                     const placed = placement.current?.drop(
@@ -340,7 +345,7 @@ export default function TowerShop({
                     );
                     cancel();
                     if (!placed) {
-                      setHint("Choose open ground off the road");
+                      setHint("Place on glowing rune pads");
                       if (timer.current) clearTimeout(timer.current);
                       timer.current = setTimeout(() => setHint(""), 1500);
                     }
@@ -348,7 +353,7 @@ export default function TowerShop({
                   onLostPointerCapture={cancel}
                   onPointerCancel={cancel}
                   onClick={e => {
-                    if (e.detail === 0) select(type);
+                    if (e.detail === 0 && affordable) select(type);
                   }}
                 >
                   <kbd>{TOWER_HOTKEY_MAP[type]}</kbd>
