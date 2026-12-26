@@ -28,6 +28,7 @@ let globalEngine: GameEngine | null = null;
 export default function Home() {
   const [gameState, setGameState] = useState<GameEngineState | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const placement = useRef<Placement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
@@ -127,6 +128,29 @@ export default function Home() {
 
   const handleCloseSettings = useCallback(() => {
     setShowSettings(false);
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem("ftd.help.seen")) {
+        setHelpOpen(true);
+        localStorage.setItem("ftd.help.seen", "1");
+      }
+    } catch {
+      /* private mode */
+    }
+  }, []);
+
+  const handleToggleHelp = useCallback(() => {
+    setHelpOpen(open => {
+      const next = !open;
+      try {
+        localStorage.setItem("ftd.help.seen", "1");
+      } catch {
+        /* private mode */
+      }
+      return next;
+    });
   }, []);
 
   // All tower types in order for hotkey selection
@@ -257,6 +281,8 @@ export default function Home() {
         onNextWave={handleNextWave}
         onSendNextWave={handleSendNextWave}
         onReturnToMenu={handleReturnToMenu}
+        helpOpen={helpOpen}
+        onToggleHelp={handleToggleHelp}
       />
 
       {/* Main game area — takes remaining height */}

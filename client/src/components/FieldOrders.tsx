@@ -252,12 +252,11 @@ export default function FieldOrders({
           !s.selectedTowerType &&
           !s.ward ? (
           <span>Hold the road to place a frost ward · once per wave</span>
-        ) : s.stats.wave < 2 && !s.selectedTowerType && !s.selectedTowerId ? (
-          <span>
-            {s.waveInProgress
-              ? "Tap an enemy to focus fire"
-              : "Double-tap to zoom · Z entrance · X center · C palace · V follow"}
-          </span>
+        ) : s.stats.wave < 2 &&
+          s.waveInProgress &&
+          !s.selectedTowerType &&
+          !s.selectedTowerId ? (
+          <span>Tap an enemy to focus fire</span>
         ) : !s.trial &&
           !s.waveInProgress &&
           s.stats.gold >= 300 &&

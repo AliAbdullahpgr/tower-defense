@@ -130,7 +130,7 @@ export function makeUnits(gallery = false, prepare?: (group: THREE.Group)=>void)
       (e
         ? e.isBoss
           ? 0.47 + e.size / 48
-          : 0.54 + e.size / 55
+          : 0.61 + e.size / 52
         : t === 'hero' || t === 'golem'
           ? 1.04
           : 0.84);

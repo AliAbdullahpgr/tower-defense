@@ -13,6 +13,13 @@ const analyticsWebsiteId = process.env.NEXT_PUBLIC_ANALYTICS_WEBSITE_ID;
 export const metadata: Metadata = {
   title: "Fantasy Tower Defense",
   description: "A painterly fantasy tower defense game built with Next.js.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/icon.svg",
+  },
 };
 
 export const viewport: Viewport = {

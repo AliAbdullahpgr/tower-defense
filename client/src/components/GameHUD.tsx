@@ -12,6 +12,7 @@ import {
   Infinity as Endless,
   ChevronsRight,
   Flag,
+  CircleHelp,
 } from "lucide-react";
 import type { GameEngineState, GameEngine } from "../game/engine";
 import { ENEMY_DEFINITIONS } from "../game/constants";
@@ -22,6 +23,8 @@ interface GameHUDProps {
   onNextWave: () => void;
   onSendNextWave: () => void;
   onReturnToMenu: () => void;
+  helpOpen: boolean;
+  onToggleHelp: () => void;
 }
 export default function GameHUD({
   state,
@@ -30,6 +33,8 @@ export default function GameHUD({
   onNextWave,
   onSendNextWave,
   onReturnToMenu,
+  helpOpen,
+  onToggleHelp,
 }: GameHUDProps) {
   const {
     stats,
@@ -166,7 +171,26 @@ export default function GameHUD({
         <button title="Return to menu" onClick={onReturnToMenu}>
           <House />
         </button>
+        <button
+          className="help-toggle"
+          title="Battlefield help"
+          aria-expanded={helpOpen}
+          aria-pressed={helpOpen}
+          onClick={onToggleHelp}
+        >
+          <CircleHelp />
+        </button>
       </nav>
+      {helpOpen && gameState === "playing" && (
+        <div className="help-panel" role="dialog" aria-label="Battlefield help">
+          <strong>Battlefield help</strong>
+          <p>1–0, Q–Y select a tower</p>
+          <p>Place towers on glowing rune pads</p>
+          <p>Z entrance · X center · C palace</p>
+          <p>V follow · F reverse · Home reset</p>
+          <p>H commander · G skill · Space pause</p>
+        </div>
+      )}
       {(ready || rush) && gameState === "playing" && (
         <button
           className="launch"
